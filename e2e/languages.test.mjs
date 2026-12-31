@@ -9,7 +9,7 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates", "mapdates", "cutoff"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates", "mapdates", "cutoff", "timeline"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -243,6 +243,27 @@ test("compact dates keep partial-year cutoffs that match the same calendar year"
   assert.match(await title.textContent(), es);
   await page.goto(srv.url + "/#/places?place=period&from=1900&to=1900");
   assert.match(await page.locator(".place-panel h2 + p").innerText(), es);
+});
+
+test("the localized timeline keeps conflicting dates, their evidence and the selected fact separate", async (t) => {
+  const page = await open(t, "timeline", "en", "/person/I4?fact=e91", extendTree((D) => {
+    const event = { type: "Birth", place: "Example Place" };
+    D.people.I4.events = [
+      { ...event, fid: "e90", date: "1 May 1905", dateDisplay: "1 May 1905", sort: 19050501, dateParts: { day: 1, month: 5, year: 1905 } },
+      { ...event, fid: "e91", date: "2 May 1905", dateDisplay: "2 May 1905", sort: 19050502, dateParts: { day: 2, month: 5, year: 1905 },
+        citations: [{ title: "Example register" }] },
+      { ...event, fid: "e92", date: "1900-1910", dateDisplay: "1900–1910", sort: 19050615,
+        dateParts: { year: 1900, end: { year: 1910 }, qualifier: "range" } },
+      { ...event, fid: "e93", date: "Season unknown", dateDisplay: "Season unknown", sort: null },
+    ];
+  }));
+  const rows = page.locator(".timeline-list li").filter({ has: page.locator(".t-body[data-fid]") });
+  for (const [locale, month] of [["en", "May"], ["ru", "мая"], ["uk", "травня"], ["es", "de mayo de"]]) {
+    if (locale !== "en") await choose(page, locale);
+    assert.deepEqual(await rows.locator(".t-date").allTextContents(), [`1 ${month} 1905`, `2 ${month} 1905`, "1900–1910", "Season unknown"]);
+    assert.equal(await rows.locator('.fact-target[data-fid="e91"] .cite').count(), 1);
+    assert.equal(await rows.locator(".cite").count(), 1);
+  }
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {

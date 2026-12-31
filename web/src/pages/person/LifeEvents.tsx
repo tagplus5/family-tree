@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { store, useData } from "../../data";
 import { familyEvents } from "../../familyEvents";
-import { PersonLink, norm } from "../../lib";
+import { PersonLink } from "../../lib";
 import { CitationFields, Cite, citeLabel, fillCitation, readCitation, SourceLink } from "../../ops";
 import { apidLink, spousesOf } from "../../tree";
 import { useLabels, useStrings, type SiteStrings } from "../../i18n";
@@ -31,24 +31,14 @@ export function buildTimeline(D: Tree, id: string, S: SiteStrings) {
       items.push({ e: { type: "ctx", text: c.title }, sort: c.year * 10000 + 615, kind: "ctx" });
   });
   items.sort((a, b) => (a.sort || 99999999) - (b.sort || 99999999));
-  // drop repeats: an undated event that duplicates a dated one (same type & place), or a vaguer copy of the same event in the same year
-  const kept: Item[] = [];
-  items.forEach((it) => {
-    const e = it.e;
-    if (it.kind === "ctx" || it.kind === "kin" || e.misfiled) return kept.push(it);
-    const pl = (x?: string) => norm((x || "").split(",")[0]);
-    const dupe = kept.find((k) => k.kind === it.kind && k.e.type === e.type && (!e.place || !k.e.place || pl(k.e.place) === pl(e.place)) && (k.e.withWho || null) === (e.withWho || null) &&
-      (!it.sort || (k.sort && Math.floor(k.sort / 10000) === Math.floor(it.sort / 10000) && (e.type === "Marriage" || e.type === "Birth" || e.type === "Death"))));
-    if (dupe) { dupe.e = { ...dupe.e, citations: (dupe.e.citations || []).concat(e.citations || []) }; return; }
-    kept.push(it);
-  });
+  // Sort keys are estimates. Each recorded fact keeps its own link, citations and review.
   const notes: any[] = [], noteIdx = new Map<string, number>();
   const cite = (c: any) => {
     const key = [c.source, c.title, c.url, c.page].map((x) => x || "").join("|");
     if (!noteIdx.has(key)) { notes.push(c); noteIdx.set(key, notes.length); }
     return noteIdx.get(key)!;
   };
-  const rows = kept.map((it) => ({ ...it, cites: it.kind === "ctx" ? [] : (it.e.citations || []).map(cite) }));
+  const rows = items.map((it) => ({ ...it, cites: it.kind === "ctx" ? [] : (it.e.citations || []).map(cite) }));
   (p.citations || []).forEach(cite);
   return { rows, notes };
 }
