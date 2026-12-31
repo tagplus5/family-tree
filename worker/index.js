@@ -131,9 +131,7 @@ async function route(c) {
   if (p === "/api/me" && m === "GET") return me(c);
   if (p === "/api/me/locale" && m === "PUT") return setLocale(c);
   if (p === "/api/tree" && m === "GET") {
-    const g = grantOrFail(c), pv = c.url.searchParams.get("preview_view");
-    if (pv && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
-    return json(await markImageAttachments(c, await scoped(c, pv ? { ...g, view_id: pv, role: "member" } : g)), 200, { "Cache-Control": "private, no-store" });
+    return json(await markImageAttachments(c, await scoped(c, displayGrant(c))), 200, { "Cache-Control": "private, no-store" });
   }
   if (p === "/api/todos" && m === "GET") return listTodos(c);
   if (p === "/api/todos" && m === "POST") return createTodo(c);
@@ -198,6 +196,14 @@ function grantOrFail(c, treeId) {
   const g = grantFor(c.access, treeId || c.url.searchParams.get("tree"));
   if (!g) fail(403, c.access.grants.length ? S.api.auth.noTreeAccess : S.api.auth.noTreesShared);
   return g;
+}
+
+// Use the same view for the page and its linked graph and media reads. scopeFor validates the view.
+function displayGrant(c) {
+  const grant = grantOrFail(c), preview = c.url.searchParams.get("preview_view");
+  if (!preview) return grant;
+  if (!c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
+  return { ...grant, view_id: preview, role: "member" };
 }
 
 const scoped = (c, grant) => scopeFor(c.env, c.access, grant);
@@ -1000,18 +1006,17 @@ async function exportJson(c) {
 
 // ---------------------------------------------------------------- graph queries (#15)
 async function graph(c, kind) {
-  const g = grantOrFail(c);
-  const b = await scoped(c, g); // only over what the caller can see: a path never passes through hidden people
+  const b = await scoped(c, displayGrant(c));
   const idx = Graph.buildIndex(b.people, b.families);
   const sp = c.url.searchParams;
   if (kind === "path") {
-    const from = sp.get("from") || c.access.personId || b.home, to = sp.get("to");
-    if (!b.people[from] || !b.people[to]) fail(404, S.api.graph.pickTwo);
+    const from = sp.get("from") || b.home, to = sp.get("to");
+    if (!Object.hasOwn(b.people, from) || !Object.hasOwn(b.people, to)) fail(404, S.api.graph.pickTwo);
     const r = Graph.relationshipPath(idx, from, to);
     return json(Object.assign({ from, to }, r, r.found ? { sentence: Graph.explain(r, b.people) } : {}));
   }
   const id = sp.get("id"), n = Math.min(+sp.get("generations") || 4, 12);
-  if (!b.people[id]) fail(404, S.api.http.notFoundDot);
+  if (!Object.hasOwn(b.people, id)) fail(404, S.api.http.notFoundDot);
   return json({ id, [kind]: kind === "ancestors" ? Graph.ancestors(idx, id, n) : Graph.descendants(idx, id, n) });
 }
 
@@ -1121,10 +1126,7 @@ async function media(c) {
   catch { fail(400, S.api.http.badMediaKey); }
   if (!key || key.includes("..")) return json({ error: S.api.http.badMediaKey }, 400);
   if (documentType(key)) return downloadDocument(c, key);
-  const g = grantOrFail(c);
-  const preview = c.url.searchParams.get("preview_view");
-  if (preview && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
-  const b = await scoped(c, preview ? { ...g, view_id: preview, role: "member" } : g);
+  const b = await scoped(c, displayGrant(c));
   const allowed = Object.values(b.research.media || {}).some((items) => items.some((m) => m.file === key))
     || Object.values(b.media || {}).some((item) => item.file === key);
   if (!allowed) fail(404, S.api.http.notFound);
@@ -1185,10 +1187,8 @@ async function markImageAttachments(c, b) {
 }
 
 async function downloadDocument(c, key) {
-  const g = grantOrFail(c);
-  const preview = c.url.searchParams.get("preview_view");
-  if (preview && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
-  const b = await scoped(c, preview ? { ...g, view_id: preview, role: "member" } : g);
+  const g = displayGrant(c);
+  const b = await scoped(c, g);
   const proposal = c.url.searchParams.get("proposal");
   const linked = Object.values(b.research.media || {}).some((items) => items.some((m) => m.file === key));
   if (!linked && !(await canReadProposedDocument(c, g, b, key, proposal))) fail(404, S.api.http.notFound);

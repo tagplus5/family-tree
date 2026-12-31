@@ -6,7 +6,7 @@ import type { Person } from "./types";
 import { useStrings } from "./i18n";
 
 export const norm = (s: string) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-export const isUnknown = (p?: Person | null) => !p || p.name === "Unknown";
+export const isUnknown = (p?: Person | null) => !p || p.nameKind === "unknown";
 
 export const branchColor = (key: string | undefined, known: Record<string, unknown>) => `var(--b-${key && key in known ? key : "other"})`;
 

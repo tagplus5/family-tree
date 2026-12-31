@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { Account, Branch, Person, Tree } from "./types";
 import { detectedLanguage, initialLanguage, LanguageProvider, useStrings } from "./i18n";
 import { fallback, siteStrings, type SiteStrings } from "../../strings/index.ts";
+import { localizeTree } from "../../strings/genealogy.ts";
 import type { Locale } from "../../strings/locale.ts";
 
 export class ApiError extends Error { status = 0; data: unknown = null; }
@@ -131,7 +132,7 @@ function TreeProvider({ raw, children }: { raw: Tree; children: ReactNode }) {
     return data;
   }, [tree]);
   const value = useMemo<Data>(() => {
-    const D = raw;
+    const D = localizeTree(raw, S.locale, S.genealogy);
     const account = D.account || null, role = D.me ? D.me.role : "owner";
     const editor = role === "owner" || role === "editor";
     const branches: Record<string, Branch> = {};

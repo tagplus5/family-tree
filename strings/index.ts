@@ -4,9 +4,10 @@
 // English is the shape and offline fallback. Other languages load only when selected.
 // The browser never needs the Worker's API catalog.
 import * as english from "./en/site.ts";
+import type { Genealogy } from "./genealogy.ts";
 import type { Locale, Localized } from "./locale.ts";
 
-type Catalog = Localized<typeof english>;
+type Catalog = Localized<Omit<typeof english, "genealogy">> & { genealogy: Genealogy };
 export type SiteStrings = Catalog & { locale: Locale };
 
 const loaders: Record<Exclude<Locale, "en">, () => Promise<Catalog>> = {

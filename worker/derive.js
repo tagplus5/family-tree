@@ -11,8 +11,10 @@
  * reproduced here: str.strip()/split() whitespace, re's Unicode \d \w \s \b and `$`, dict.get()
  * defaults, truthiness of empty containers, code-point string ordering, first-wins max().
  *
- * Plain ES2022, no dependencies, no I/O: runs in Node and in Cloudflare Workers.
+ * No third-party dependencies or I/O: runs in Node and in Cloudflare Workers.
  */
+import { genealogy } from "../strings/en/genealogy.ts";
+import { relationship } from "../strings/genealogy.ts";
 
 // ---------- Python compatibility helpers ----------
 
@@ -205,22 +207,28 @@ export function parseDate(raw) {
   return out;
 }
 
-const MONTH_NAMES = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Display precision is independent of sorting. A missing day is never the 15th for display.
+const point = (pd) => ({ year: pd.year, ...(pd.month && { month: pd.month }), ...(pd.month && pd.day && { day: pd.day }) });
+function dateParts(pd) {
+  if (pd?.year == null || pd.month > 12) return null;
+  if (pd.range) return { year: pd.range[0], qualifier: "range", end: { year: pd.range[1] } };
+  // The sort key can combine tokens from both endpoints. Never use it to display an interval.
+  const between = /^bet(?:ween)?\.?\s+(.+?)\s+and\s+(.+)$/iu.exec(pd.text);
+  const range = between || /^from\s+(.+?)\s+to\s+(.+)$/iu.exec(pd.text);
+  if (range) {
+    const start = parseDate(range[1]), end = parseDate(range[2]);
+    if (!start?.year || !end?.year || start.month > 12 || end.month > 12) return null;
+    return { ...point(start), qualifier: between ? "between" : "from", end: point(end) };
+  }
+  const q = pd.qualifier;
+  const qualifier = q === "bef" || q === "before" ? "before" : q === "aft" || q === "after" ? "after" : pd.approx ? "about" : "";
+  return { ...point(pd), ...(qualifier && { qualifier }) };
+}
 
 /** Display form of a parsed date (build.py fmt_date). */
 export function fmtDate(pd) {
-  if (!pd || pd.year === null || pd.year === undefined) return pd ? pd.text : "";
-  const parts = [];
-  if (pd.day && pd.month) parts.push(String(pd.day));
-  if (pd.month) parts.push(MONTH_NAMES[pd.month] ?? String(pd.month)); // build.py raises IndexError for month > 12
-  parts.push(String(pd.year));
-  const s = parts.join(" ");
-  const q = pd.qualifier;
-  if (truthy(pd.range)) return `${pd.range[0]}–${pd.range[1]}`;
-  if (q === "bef" || q === "before") return "before " + s;
-  if (q === "aft" || q === "after") return "after " + s;
-  if (pd.approx) return "c. " + s;
-  return s;
+  const parts = dateParts(pd);
+  return parts ? genealogy.date(parts) : pd ? pd.text : "";
 }
 
 const RX_COMMA = new RegExp(`[${PY_WS}]*,[${PY_WS}]*`, "gu");
@@ -263,15 +271,15 @@ export function cleanPlace(p) {
   return p.replace(/^[, ]+|[, ]+$/g, "");
 }
 
-export function displayName(person) {
-  if (!truthy(person.names)) return "Unknown";
-  const n = person.names[0];
-  let g = pyStrip(n.given || "");
+function primaryName(person) {
+  const n = person.names?.[0] || {};
+  const g = pyStrip(n.given || "");
   const s = pyStrip(n.surname || "");
-  if ((g === "?" || g === "") && (s === "?" || s === "")) return "Unknown";
-  if (g === "?" || g === "") g = "(unknown)";
-  return pyStrip(`${g} ${s}`);
+  if (!g || g === "?") return !s || s === "?" ? { name: genealogy.unknown, nameKind: "unknown" }
+    : { name: genealogy.missingGiven(s), nameKind: "missingGiven" };
+  return { name: pyStrip(`${g} ${s}`) };
 }
+export const displayName = (person) => primaryName(person).name;
 
 /** Most specific dated event of a type (most precise date wins, then most citations, then has a place). */
 export function bestEvent(events, typ, pdateOf = (e) => e.pdate) {
@@ -312,7 +320,15 @@ const RX_YEAR = /(?<![0-9])(1[6-9][0-9][0-9])(?![0-9])/g;
 export function checkIssues(people, families, research = {}, sources = {}) {
   const P = people, F = families;
   const issues = [];
-  const issue = (pid, severity, kind, message) => issues.push({ person: pid, severity, kind, message });
+  // Keep the English message for technical clients. Only repeat values already shown in it.
+  const issue = (pid, severity, kind, message, params) =>
+    issues.push({ person: pid, severity, kind, message, ...(params && { params }) });
+  const issueDate = ({ date, dateParts }) => dateParts ? { date, dateParts } : { date };
+  const issueName = (person, display = person) => {
+    if (!display.nameKind) return display.name;
+    if (display.nameKind === "unknown") return { kind: "unknown" };
+    return { kind: display.nameKind, surname: pyStrip(person.names[0]?.surname || "") };
+  };
   const pdate = (e) => parseDate(get(e, "date"));
   const inP = (x) => has(P, x);
 
@@ -323,11 +339,13 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       if (isMisfiled(e)) {
         issue(pid, "warn", "misfiled-event",
           `${e.type} event dated ${pyStr(get(e, "date"))} is really a relative's event (“${e.note || ""}”). ` +
-          "Ancestry exports these 'family events' as if they were the person's own.");
+          "Ancestry exports these 'family events' as if they were the person's own.",
+          { event: e.type, date: get(e, "date"), note: e.note });
       }
       if (pd && (pd.malformed || pd.nonstandard) && get(e, "date")) {
         issue(pid, "info", "date-format",
-          `Non-standard ${e.type.toLowerCase()} date “${e.date}” — rewrite as e.g. “17 Mar 1923”.`);
+          `Non-standard ${e.type.toLowerCase()} date “${e.date}” — rewrite as e.g. “17 Mar 1923”.`,
+          { event: e.type, date: e.date });
       }
     }
   }
@@ -338,7 +356,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         // build.py: f.husband or f.wife (only people present in `people`, so scoped runs don't point outside)
         const who = [get(f, "husband"), get(f, "wife")].find((x) => x && inP(x)) || null;
         issue(who, pd.year === null ? "warn" : "info",
-          "date-format", `Family ${fid}: ${e.type.toLowerCase()} date “${e.date}” is malformed.`);
+          "date-format", `Family ${fid}: ${e.type.toLowerCase()} date “${e.date}” is malformed.`,
+          { event: e.type, date: e.date, family: fid });
       }
     }
   }
@@ -348,22 +367,26 @@ export function checkIssues(people, families, research = {}, sources = {}) {
     const byears = [...new Set(p.events.filter((e) => e.type === "Birth").map((e) => pdate(e)?.year).filter((y) => y))]
       .sort((a, b) => a - b);
     if (byears.length > 1 && byears[byears.length - 1] - byears[0] >= 2) {
-      issue(pid, "warn", "conflicting-dates", `Records disagree on birth year: ${byears.join(", ")}.`);
+      issue(pid, "warn", "conflicting-dates", `Records disagree on birth year: ${byears.join(", ")}.`,
+        { years: byears.join(", ") });
     }
     const bplaces = [...new Set(p.events.filter((e) => e.type === "Birth" && get(e, "place")).map((e) => e.place))];
     if (bplaces.length > 1) {
-      issue(pid, "info", "conflicting-places", "Different birthplaces recorded: " + bplaces.sort(cmpStr).join(" / "));
+      const places = bplaces.sort(cmpStr).join(" / ");
+      issue(pid, "info", "conflicting-places", "Different birthplaces recorded: " + places, { places });
     }
     if (!p.sex) issue(pid, "warn", "missing-sex", "Sex is not recorded.");
     const famc = p.famc.filter((fc) => has(F, fc));
     if (famc.length > 1) {
-      const names = famc.map((fc) => {
+      const parents = famc.map((fc) => {
         const f = F[fc];
-        return [f.husband, f.wife].filter((x) => x && inP(x)).map((x) => displayName(P[x])).join(" & ");
+        return [f.husband, f.wife].filter((x) => x && inP(x)).map((x) => P[x]);
       });
+      const names = parents.map((pair) => pair.map(displayName).join(" & "));
       issue(pid, "error", "multiple-parents",
         "Attached to more than one set of parents: " + names.join(" | ") + ". Only one can be right " +
-        "(unless one is an adoptive/step family — mark it so).");
+        "(unless one is an adoptive/step family — mark it so).",
+        { parents: parents.map((pair) => pair.map((p) => issueName(p, primaryName(p)))) });
     }
     if (p.sex === "F") {
       const own = p.names.map((n) => (n.surname || "").trim()).filter((x) => x);
@@ -374,7 +397,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         const sur = (x) => ((P[x].names[0] || {}).surname || "").trim().toLowerCase();
         if (husbands.some((h) => sur(h) === lower[0]) && !fathers.some((h) => sur(h) === lower[0])) {
           issue(pid, "info", "married-surname",
-            `Recorded only under her husband's surname (${own[0]}). Add her maiden name, or leave the surname blank if it isn't known.`);
+            `Recorded only under her husband's surname (${own[0]}). Add her maiden name, or leave the surname blank if it isn't known.`,
+            { surname: own[0] });
         }
       }
     }
@@ -385,8 +409,10 @@ export function checkIssues(people, families, research = {}, sources = {}) {
     const h = f.husband && inP(f.husband) ? f.husband : null;
     const w = f.wife && inP(f.wife) ? f.wife : null;
     const kids = f.children.filter(inP);
-    if (h && P[h].sex === "F") issue(h, "error", "sex-role", `Recorded as female but is the husband in family ${fid}.`);
-    if (w && P[w].sex === "M") issue(w, "error", "sex-role", `Recorded as male but is the wife in family ${fid}.`);
+    if (h && P[h].sex === "F") issue(h, "error", "sex-role", `Recorded as female but is the husband in family ${fid}.`,
+      { family: fid, role: "husband" });
+    if (w && P[w].sex === "M") issue(w, "error", "sex-role", `Recorded as male but is the wife in family ${fid}.`,
+      { family: fid, role: "wife" });
     for (const [parentId, role, lo, hi] of [[h, "father", 16, 70], [w, "mother", 14, 50]]) {
       if (!parentId || !P[parentId].birth || !P[parentId].birth.year) continue;
       const py = P[parentId].birth.year;
@@ -396,7 +422,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         const age = cb.year - py;
         if (age < lo || age > hi) {
           issue(c, "error", "parent-age",
-            `${P[parentId].name} (b. ${py}) would be ${age} as ${role} at this birth (${cb.year}).`);
+            `${P[parentId].name} (b. ${py}) would be ${age} as ${role} at this birth (${cb.year}).`,
+            { name: issueName(P[parentId]), role, year: py, age, birth: cb.year });
         }
       }
       const pd = P[parentId].death;
@@ -405,7 +432,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
           const cb = P[c].birth;
           if (cb && cb.sort && cb.sort > pd.sort + (role === "father" ? 10000 : 0)) {
             issue(c, "error", "born-after-parent-death",
-              `Born ${cb.date} after ${role} ${P[parentId].name} died (${pd.date}).`);
+              `Born ${cb.date} after ${role} ${P[parentId].name} died (${pd.date}).`,
+              { name: issueName(P[parentId]), role, birth: issueDate(cb), death: issueDate(pd) });
           }
         }
       }
@@ -416,7 +444,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         for (const sp of [h, w]) {
           if (sp && P[sp].birth && P[sp].birth.year) {
             const age = pd.year - P[sp].birth.year;
-            if (age < 14) issue(sp, "error", "marriage-age", `Would be ${age} at marriage (${pyStr(get(e, "date"))}) in family ${fid}.`);
+            if (age < 14) issue(sp, "error", "marriage-age", `Would be ${age} at marriage (${pyStr(get(e, "date"))}) in family ${fid}.`,
+              { age, date: e.date, family: fid });
           }
         }
       }
@@ -429,7 +458,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         if (other) {
           issue(par, "info", "one-parent-family",
             `Family ${fid} records only ${P[par].name} as a parent, but ${P[par].name} also has a spouse in family ${other}. ` +
-            "If these children belong to that couple, merge the two families.");
+            "If these children belong to that couple, merge the two families.",
+            { family: fid, name: issueName(P[par]), other });
         }
       }
     }
@@ -439,20 +469,24 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       issue(pid, "error", "death-before-birth", "Death date is before birth date.");
     }
     if (p.birth && p.death && p.birth.year && p.death.year && p.death.year - p.birth.year > 105) {
-      issue(pid, "warn", "age", `Would have lived ${p.death.year - p.birth.year} years.`);
+      const age = p.death.year - p.birth.year;
+      issue(pid, "warn", "age", `Would have lived ${age} years.`, { age });
     }
     for (const e of p.events) {
       const y = pdate(e)?.year ?? null;
       if (y === null || !LIFE_EVENTS.has(e.type)) continue;
       if (p.birth && p.birth.year && y < p.birth.year) {
-        issue(pid, "warn", "event-outside-life", `${e.type} dated ${e.date} is before the birth (${p.birth.year}); it may belong to someone else.`);
+        issue(pid, "warn", "event-outside-life", `${e.type} dated ${e.date} is before the birth (${p.birth.year}); it may belong to someone else.`,
+          { event: e.type, date: e.date, beforeBirth: true, year: p.birth.year });
       } else if (p.death && p.death.year && y > p.death.year) {
-        issue(pid, "warn", "event-outside-life", `${e.type} dated ${e.date} is after the death (${p.death.year}); it may belong to someone else.`);
+        issue(pid, "warn", "event-outside-life", `${e.type} dated ${e.date} is after the death (${p.death.year}); it may belong to someone else.`,
+          { event: e.type, date: e.date, beforeBirth: false, year: p.death.year });
       }
     }
     for (const t of ["Birth", "Death"]) {
       const n = p.events.filter((e) => e.type === t).length;
-      if (n > 1) issue(pid, "info", "duplicate-event", `${n} ${t.toLowerCase()} events recorded. Keep one and move the citations onto it, or note why they differ.`);
+      if (n > 1) issue(pid, "info", "duplicate-event", `${n} ${t.toLowerCase()} events recorded. Keep one and move the citations onto it, or note why they differ.`,
+        { event: t, count: n });
     }
     for (const e of p.events) {
       const y = pdate(e)?.year ?? null;
@@ -462,7 +496,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         if (!/census/i.test(title)) continue;
         const years = [...new Set([...title.matchAll(RX_YEAR)].map((m) => parseInt(m[1], 10)))];
         if (years.length === 1 && y > years[0]) {
-          issue(pid, "warn", "cited-after-record", `${e.type} dated ${e.date} cites the ${years[0]} census (“${title}”), taken before it.`);
+          issue(pid, "warn", "cited-after-record", `${e.type} dated ${e.date} cites the ${years[0]} census (“${title}”), taken before it.`,
+            { event: e.type, date: e.date, year: years[0], title });
           break;
         }
       }
@@ -481,9 +516,10 @@ export function checkIssues(people, families, research = {}, sources = {}) {
   for (const ids of byDeath.values()) {
     if (ids.length > 1) {
       for (const pid of ids) {
-        const others = ids.filter((o) => o !== pid).map((o) => P[o].name);
+        const others = ids.filter((o) => o !== pid).map((o) => P[o]);
         issue(pid, "error", "possible-duplicate",
-          `Same exact death date (${P[pid].death.date}) as ${others.join(", ")} — likely the same person entered twice.`);
+          `Same exact death date (${P[pid].death.date}) as ${others.map((p) => p.name).join(", ")} — likely the same person entered twice.`,
+          { death: issueDate(P[pid].death), others: others.map((p) => issueName(p)) });
       }
     }
   }
@@ -499,8 +535,9 @@ export function checkIssues(people, families, research = {}, sources = {}) {
   for (const { year, ids } of seen.values()) {
     if (ids.length > 1) {
       for (const pid of ids) {
+        const others = ids.filter((o) => o !== pid).join(", ");
         issue(pid, "warn", "possible-duplicate",
-          `Another person with the same name and birth year (${year}) exists: ` + ids.filter((o) => o !== pid).join(", "));
+          `Another person with the same name and birth year (${year}) exists: ` + others, { year, others });
       }
     }
   }
@@ -561,11 +598,10 @@ export function ancestorsOf(people, families, pid) {
   return familyGraph(people, families).ancestors(pid);
 }
 
-const ordinal = (n) => ({ 1: "1st", 2: "2nd", 3: "3rd" })[n] || `${n}th`;
-const gendered = (sex, m, f, n) => (sex === "M" ? m : sex === "F" ? f : n);
+const kinSex = (p) => p.sex === "M" || p.sex === "F" ? p.sex : "";
 
 /**
- * Relationship labels relative to `homeId`: {id: {relation, relationVia}} for every person.
+ * Relationship labels relative to `homeId`: {id: {relation, kinship, relationVia}} for every person.
  * relation is a blood relation ("2nd cousin once removed"), a spouse label ("wife of uncle"), "Self",
  * or null; relationVia is the nearest labelled relative of an unlabelled person, or null.
  */
@@ -575,7 +611,7 @@ export function relationLabels(people, families, homeId) {
   const homeAnc = ancestors(homeId);
 
   const bloodRelation = (pid) => {
-    if (pid === homeId) return "Self";
+    if (pid === homeId) return { up: 0, down: 0, sex: "" };
     const anc = ancestors(pid);
     let best = null;
     for (const [a, da] of anc) {
@@ -585,37 +621,7 @@ export function relationLabels(people, families, homeId) {
     }
     if (best === null) return null;
     const ca = best[1];
-    const up = homeAnc.get(ca), down = anc.get(ca);
-    const sex = P[pid].sex;
-    if (down === 0) {
-      const base = gendered(sex, "father", "mother", "parent");
-      if (up === 1) return base;
-      if (up === 2) return "grand" + base;
-      return (up === 3 ? "great-" : `${ordinal(up - 2)} great-`) + "grand" + base;
-    }
-    if (up === 0) {
-      const base = gendered(sex, "son", "daughter", "child");
-      if (down === 1) return base;
-      if (down === 2) return "grand" + base;
-      return (down === 3 ? "great-" : `${ordinal(down - 2)} great-`) + "grand" + base;
-    }
-    if (up === 1 && down === 1) return gendered(sex, "brother", "sister", "sibling");
-    if (up === 1) {
-      const base = gendered(sex, "nephew", "niece", "nibling");
-      if (down === 2) return base;
-      return (down === 3 ? "grand" : (down === 4 ? "great-" : `${ordinal(down - 3)} great-`) + "grand") + base;
-    }
-    if (down === 1) {
-      const base = gendered(sex, "uncle", "aunt", "parent's sibling");
-      if (up === 2) return base;
-      if (up === 3) return "great-" + base;
-      return `${ordinal(up - 2)} great-` + base;
-    }
-    const n = Math.min(up, down) - 1;
-    const r = Math.abs(up - down);
-    let rel = `${ordinal(n)} cousin`;
-    if (r) rel += r === 1 ? " once removed" : r === 2 ? " twice removed" : ` ${r}× removed`;
-    return rel;
+    return { up: homeAnc.get(ca), down: anc.get(ca), sex: kinSex(P[pid]) };
   };
 
   const rel = new Map();
@@ -630,12 +636,9 @@ export function relationLabels(people, families, homeId) {
       if (!f) continue;
       let sp = f.husband === pid ? f.wife : f.husband;
       if (sp && !has(P, sp)) sp = null;
-      if (sp && rel.has(sp) && rel.get(sp) !== "Self") {
-        rel.set(pid, gendered(p.sex, "husband", "wife", "spouse") + " of " + rel.get(sp));
-        break;
-      }
-      if (sp && rel.get(sp) === "Self") {
-        rel.set(pid, gendered(p.sex, "husband", "wife", "spouse"));
+      if (sp && rel.has(sp)) {
+        const k = rel.get(sp);
+        rel.set(pid, { ...k, spouses: [...(k.spouses || []), kinSex(p)] });
         break;
       }
     }
@@ -650,7 +653,7 @@ export function relationLabels(people, families, homeId) {
       let hit = null;
       for (const n of neighbours(q[qi])) {
         if (seen.has(n)) continue;
-        if (rel.has(n) && rel.get(n) !== "Self") { hit = n; break; }
+        if (rel.has(n) && n !== homeId) { hit = n; break; }
         seen.add(n);
         q.push(n);
       }
@@ -658,7 +661,10 @@ export function relationLabels(people, families, homeId) {
     }
   }
   const out = {};
-  for (const pid of Object.keys(P)) out[pid] = { relation: rel.get(pid) ?? null, relationVia: via.get(pid) ?? null };
+  for (const pid of Object.keys(P)) {
+    const kinship = rel.get(pid) ?? null;
+    out[pid] = { relation: kinship ? relationship(kinship, genealogy) : null, kinship, relationVia: via.get(pid) ?? null };
+  }
   return out;
 }
 
@@ -700,12 +706,12 @@ export function derive(input, { today } = {}) {
   // summary fields
   const thisYear = parseInt(today.slice(0, 4), 10);
   for (const [pid, p] of Object.entries(P)) {
-    p.name = displayName(p);
-    p.given = truthy(p.names) ? p.names[0].given : "";
-    p.surname = truthy(p.names) ? p.names[0].surname : "";
+    Object.assign(p, primaryName(p));
+    p.given = p.names[0]?.given || "";
+    p.surname = p.names[0]?.surname || "";
     const b = bestEvent(p.events, "Birth"), d = bestEvent(p.events, "Death"), bu = bestEvent(p.events, "Burial");
     const summary = (ev) => ev ? {
-      date: fmtDate(ev.pdate), year: ev.pdate ? ev.pdate.year : null,
+      date: fmtDate(ev.pdate), dateParts: dateParts(ev.pdate), year: ev.pdate ? ev.pdate.year : null,
       place: get(ev, "place", ""), sort: ev.pdate ? ev.pdate.sort : null,
     } : null;
     p.birth = summary(b);
@@ -799,6 +805,7 @@ export function derive(input, { today } = {}) {
   const labels = relationLabels(P, F, home);
   for (const [pid, p] of Object.entries(P)) {
     p.relation = labels[pid].relation;
+    p.kinship = labels[pid].kinship;
     if (labels[pid].relationVia !== null) p.relationVia = labels[pid].relationVia;
   }
 
@@ -849,6 +856,7 @@ export function derive(input, { today } = {}) {
       for (const e of x.events) {
         const pd = get(e, "pdate");
         e.dateDisplay = pd ? fmtDate(pd) : "";
+        e.dateParts = dateParts(pd);
         e.sort = pd ? get(pd, "sort") : null;
         delete e.pdate;
       }

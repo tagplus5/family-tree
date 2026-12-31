@@ -82,8 +82,9 @@ export function Finding({ f, here, children }: { f: any; here?: string; children
 /** One automatic data check result. */
 export function Issue({ i, here }: { i: any; here?: string }) {
   const { D } = useData();
+  const S = useStrings();
   return (
-    <div className="issue"><span className={`sev sev-${i.severity}`}>{i.severity}</span>
-      <span>{i.person && D.people[i.person] && i.person !== here ? <><PersonLink id={i.person} />: </> : null}{i.message}</span></div>
+    <div className="issue"><span className={`sev sev-${i.severity}`}>{S.issues.severity[i.severity] || i.severity}</span>
+      <span>{i.person && D.people[i.person] && i.person !== here ? <><PersonLink id={i.person} />: </> : null}{S.issues.message(i, S.common.eventTypes)}</span></div>
   );
 }

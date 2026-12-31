@@ -162,6 +162,22 @@ test("graph: relationship path between two visible people", async () => {
   assert.match(r.data.sentence, /mother/i);
 });
 
+test("preview graph paths respect the same visible people as the tree", async () => {
+  const view = await call("PUT", "/api/admin/views/limited", { body: { name: "Limited", filter: { exclude_people: ["I2"] } } });
+  assert.equal(view.status, 200);
+  const path = "/api/graph/path?tree=all&from=I1&to=I4";
+  assert.equal((await call("GET", path)).data.found, true);
+  const preview = path + "&preview_view=limited";
+  const result = await call("GET", preview);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.found, false);
+  assert.equal(result.data.sentence, undefined);
+  assert.equal((await call("GET", preview.replace("to=I4", "to=I2"))).status, 404);
+  assert.equal((await call("GET", preview, { as: MEMBER })).status, 403);
+  assert.equal((await call("GET", path + "&preview_view=missing")).status, 403);
+  assert.equal((await call("GET", path)).data.found, true);
+});
+
 test("GEDCOM export is scoped and editor-only; JSON export is owner-only", async () => {
   assert.equal((await call("GET", "/api/export.ged?tree=all", { as: MEMBER })).status, 403);
   const g = await call("GET", "/api/export.ged?tree=all", { as: EDITOR });

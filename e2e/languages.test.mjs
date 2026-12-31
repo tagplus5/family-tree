@@ -108,6 +108,19 @@ test("language changes keep filters, the current tree and unsaved edits", async 
   assert.equal(await lang(page), "ru");
 });
 
+test("owner preview never restores a hidden relationship when switching languages", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO members (principal, person_id, is_owner, created_at) VALUES ('preview@example.test','I2',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('limited','Limited','{"exclude_people":["I2"]}');`);
+  const page = await open(t, "preview", "es-MX", "/person/I4", (p) =>
+    p.addInitScript(() => sessionStorage.setItem("previewView", "limited")));
+  const result = page.locator("#w-rel-out p").first();
+  assert.match(await result.innerText(), /ningún vínculo/);
+  await choose(page, "en");
+  assert.match(await result.innerText(), /No connection found/);
+  assert.equal(await page.locator("#w-rel-show").count(), 0);
+});
+
 test("shared edits and suggestions keep generated reasons stable and preserve authored notes", async (t) => {
   const note = "Example — café № 1";
   for (const [principal, endpoint] of [["editor", "edit"], ["suggest", "proposals"]]) {

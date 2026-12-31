@@ -11,6 +11,7 @@ import { reloadPage, usePerson } from "./context";
 import { PathChain } from "./Graph";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
 import { formatDate } from "../../../../strings/format.ts";
+import { localizePath } from "../../../../strings/genealogy.ts";
 
 const pickId = (v: string | undefined | null) => (String(v || "").match(/\(([^)]+)\)\s*$/) || [])[1] || null;
 type F = HTMLFormElement;
@@ -39,20 +40,22 @@ function Related() {
   const S = useStrings(), T = S.person.work;
   const { D, account, api } = useData();
   const { id, p, setPath } = usePerson();
-  // Keep the submitted query and result when the interface language changes.
+  // Keep the submitted query and raw result. A language change only reformats the visible relationship.
   const [query, setQuery] = useState<{ to: string | null }>({ to: null });
-  const from = query.to ? id : account?.personId || D.home, target = query.to || id;
+  // The scoped home is the linked person when visible, otherwise the visible tree root.
+  const from = query.to ? id : D.home, target = query.to || id;
   const [out, setOut] = useState<{ raw?: any; error?: string }>({});
   useEffect(() => {
     setOut({});
     if (from === target) return;
     let current = true;
     const params = new URLSearchParams({ from, to: target });
+    if (D.previewView) params.set("preview_view", D.previewView);
     api("GET", `graph/path?${params}`)
       .then((raw) => { if (current) setOut({ raw }); }, (e) => { if (current) setOut({ error: e.message }); });
     return () => { current = false; };
-  }, [api, query, from, target]);
-  const r = out.raw;
+  }, [api, query, from, target, D.previewView]);
+  const r = out.raw && localizePath(out.raw, S.locale, S.genealogy, D.people);
   return (
     <section className="card" id="w-rel"><h2>{T.related.title}</h2>
       <form className="filters" id="w-rel-f" onSubmit={(ev) => { ev.preventDefault(); setQuery({ to: pickId(val(ev.currentTarget, "to")) }); }}>
@@ -63,7 +66,7 @@ function Related() {
         }}>{T.related.thisIsMe}</button>}
       </form>
       <div id="w-rel-out" className="small">
-        {from === target ? <p>{T.related.thatsYou}</p> : out.error ? <p className="muted">{out.error}</p> : !r ? null : r.found ? <>
+        {from === target ? <p>{target === account?.personId ? T.related.thatsYou : S.genealogy.self}</p> : out.error ? <p className="muted">{out.error}</p> : !r ? null : r.found ? <>
           <p><b>{r.label || ""}</b>{r.label ? " · " : ""}{r.sentence || ""}</p>
           <PathChain path={r} from={from} />
           {(r.commonAncestors || []).length > 0 && <p className="muted">{T.related.commonAncestors} {r.commonAncestors.map((a: any, i: number) => <span key={i}>{i > 0 && ", "}<PersonLink id={a.id || a} /></span>)}</p>}

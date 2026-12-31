@@ -11,6 +11,7 @@ export interface Event {
 }
 export interface Person {
   id: string; name: string; given: string; surname: string; sex?: string;
+  nameKind?: "unknown" | "missingGiven" | "anonymous";
   names: { fid?: string; given: string; surname: string; suffix?: string; type?: string }[];
   events: Event[]; famc: string[]; fams: string[];
   birth?: { year?: number | null; date?: string; place?: string } | null;

@@ -4,6 +4,7 @@
 // bodies, findings). tests/scope.test.mjs asserts no hidden ID or name survives anywhere in the JSON.
 
 import { cleanPlace, placeText } from "./derive.js";
+import { genealogy } from "../strings/en/genealogy.ts";
 
 export const DEFAULT_VIEW = { living: "full", research: true, notes: true, media: true, sources: true };
 
@@ -86,6 +87,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
   // living people this view reduces to a name (or to "Living …"): research, stories, media and profiles about them
   // are dropped too, since research covers living relatives like anyone else
   const reduced = new Set([...ids].filter((id) => P0[id].living && (v.living === "names-only" || v.living === "anonymous")));
+  const restricted = hidden.size || reduced.size || !v.research || !v.notes || !v.sources || !v.media;
   const open = (x) => ids.has(x) && !reduced.has(x);
 
   // ---- 2. families: keep visible members only
@@ -107,7 +109,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
 
   // ---- 3. people, with the view's living/notes/media/sources policy
   const people = {};
-  const BASIC = ["id", "name", "given", "surname", "sex", "living", "branch", "famc", "fams", "names", "direct", "generation"];
+  const BASIC = ["id", "name", "nameKind", "given", "surname", "sex", "living", "branch", "famc", "fams", "names", "direct", "generation"];
   for (const id of ids) {
     let p = Object.assign({}, P0[id]);
     p.famc = (p.famc || []).filter((f) => families[f]);
@@ -117,7 +119,9 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
       Object.assign(p, { events: [], birth: null, death: null, burial: null, notes: [], media: [], citations: [], issues: [], private: true });
       // The names-only projection is still a full-name display, never a name record with citations or review metadata.
       p.names = (p.names || []).map((name) => strip(name, ["given", "surname", "suffix", "type"]));
-      if (v.living === "anonymous") Object.assign(p, { name: `Living ${p.surname || ""}`.trim(), given: "", names: [{ given: "", surname: p.surname || "" }] });
+      if (v.living === "anonymous") Object.assign(p, {
+        name: genealogy.anonymous(p.surname || ""), nameKind: "anonymous", given: "", names: [{ given: "", surname: p.surname || "" }],
+      });
     }
     if (!v.notes || !v.research || [...(p.famc || []), ...(p.fams || [])].some((fid) => {
       const f = F0[fid];
@@ -142,10 +146,11 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
     for (const [id, p] of Object.entries(people)) {
       const l = labels[id] || {};
       p.relation = l.relation || null;
+      p.kinship = l.kinship || null;
       if (l.relationVia && ids.has(l.relationVia)) p.relationVia = l.relationVia; else delete p.relationVia;
     }
-  } else if (!isOwner) {
-    for (const p of Object.values(people)) { p.relation = null; delete p.relationVia; }
+  } else if (!isOwner || restricted) {
+    for (const p of Object.values(people)) { p.relation = null; delete p.kinship; delete p.relationVia; }
   }
 
   // ---- 5. research layer
@@ -200,9 +205,10 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
   let issues;
   if (!v.research) issues = [];
   else if (helpers.checkIssues) {
-    try { issues = helpers.checkIssues(people, families, research, full.sources || {}); } catch { issues = null; }
+    try { issues = helpers.checkIssues(people, families, research, sources); } catch { issues = null; }
   }
-  if (!issues) issues = (full.issues || []).filter((i) => !i.person || ids.has(i.person));
+  // Original diagnostics can embed dates, notes or sources removed by the projection, even for a visible person.
+  if (!issues) issues = restricted ? [] : (full.issues || []).filter((i) => !i.person || ids.has(i.person));
   for (const p of Object.values(people)) if (p.issues) p.issues = issues.filter((i) => i.person === p.id);
 
   const aliases = Object.fromEntries(Object.entries(full.aliases || {}).filter(([, to]) => ids.has(to)));
@@ -232,7 +238,7 @@ function scopeFact(fact, v) {
 
 function namesOf(p) {
   const out = new Set();
-  if (p.name && p.name !== "Unknown") out.add(p.name);
+  if (p.name && p.nameKind !== "unknown") out.add(p.name);
   for (const n of p.names || []) {
     const g = (n.given || "").trim(), s = (n.surname || "").trim();
     if (g && s && g !== "?") out.add(`${g} ${s}`);
