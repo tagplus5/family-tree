@@ -3,7 +3,7 @@
 import { Link, useParams } from "react-router";
 import { useData } from "../../data";
 import { useTitle } from "../../lib";
-import { S } from "../../../../strings/index.ts";
+import { useStrings } from "../../i18n";
 import { NotFound } from "../NotFound";
 import { Access } from "./Access";
 import { Audit } from "./Audit";
@@ -13,7 +13,7 @@ import { HiddenStories } from "./HiddenStories";
 type Tab = "access" | "sites" | "stories" | "audit";
 
 function AdminPage({ tab }: { tab: Tab }) {
-  const T = S.admin.page;
+  const T = useStrings().admin.page;
   useTitle(tab === "audit" ? T.tabs.audit : tab === "sites" ? T.tabs.sites : tab === "stories" ? T.tabs.stories : T.title);
   const tabs: [Tab, string, string][] = [["access", T.tabs.access, "/admin"], ["sites", T.tabs.sites, "/admin/sites"], ["stories", T.tabs.stories, "/admin/stories"], ["audit", T.tabs.audit, "/admin/audit"]];
   return (

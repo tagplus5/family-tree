@@ -41,7 +41,7 @@ before(async () => {
   for (const engine of engines) {
     const browser = await engine.launch();
     browsers.push(browser);
-    const page = await (await browser.newContext({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true })).newPage();
+    const page = await (await browser.newContext({ locale: "en-US", viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true })).newPage();
     page.engine = engine.name();
     pages.push(page);
     await setUp(page);

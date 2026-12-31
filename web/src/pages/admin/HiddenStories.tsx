@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { useData } from "../../data";
 import { PersonLink } from "../../lib";
 import { StoryBody } from "../../StoryText";
-import { S } from "../../../../strings/index.ts";
+import { useStrings } from "../../i18n";
 
 interface Who { id: string; state: "ok" | "merged" | "removed"; name: string | null; into?: string }
 interface Hidden {
@@ -14,10 +14,10 @@ interface Hidden {
   people: Who[]; trees: { id: string; name: string; hidden: boolean; outside: string[] }[];
 }
 
-const T = S.admin.hiddenStories;
 const list = (items: React.ReactNode[]) => items.map((x, i) => <Fragment key={i}>{i > 0 && ", "}{x}</Fragment>);
 
 function Story({ s }: { s: Hidden }) {
+  const T = useStrings().admin.hiddenStories;
   const { D, branches } = useData();
   const removed = s.people.filter((p) => p.state === "removed");
   const merged = s.people.filter((p) => p.state === "merged");
@@ -45,6 +45,7 @@ function Story({ s }: { s: Hidden }) {
 }
 
 export function HiddenStories() {
+  const T = useStrings().admin.hiddenStories;
   const { api } = useData();
   const [state, setState] = useState<{ stories?: Hidden[]; error?: string }>({});
   useEffect(() => { api<{ stories: Hidden[] }>("GET", "admin/stories/hidden").then((r) => setState({ stories: r.stories }), (e) => setState({ error: (e as Error).message })); }, [api]);

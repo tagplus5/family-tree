@@ -18,6 +18,23 @@ test("folding, distance and terms", () => {
   assert.deepEqual(terms(`mill "Leeds Road" 1931`), ["mill", "leeds road", "1931"]);
 });
 
+test("search uses Unicode word boundaries and finds localized event labels as well as the raw date", () => {
+  const tree = { people: {
+    I1: { id: "I1", name: "Єва Новак", events: [{ type: "Birth", date: "3 APR 1900", dateDisplay: "3 квітня 1900", place: "Північ" }], notes: ["Другая запись"] },
+  } };
+  const labels = { Birth: "Народження" };
+  const ix = buildIndex(tree, labels);
+  const hits = (q) => search(ix, q, { variants: false });
+  assert.equal(hits("ЄВа новак").length, 1);
+  assert.equal(hits("другая зап").length, 1);
+  assert.equal(hits("овак").length, 0);
+  assert.equal(hits("другая пропуск").length, 0);
+  assert.equal(hits("народ квіт")[0].matches[0].snippet, "Народження · 3 квітня 1900 · Північ");
+  assert.equal(hits("Birth APR").length, 1);
+  assert.equal(search(buildIndex(tree), "Народження").length, 0);
+  assert.equal(search(buildIndex(tree, { Birth: "Nacimiento" }), "nacim")[0].matches[0].field, "fact");
+});
+
 const tree = {
   people: {
     I1: { id: "I1", name: "Walter Hartley", names: [{ given: "Walter", surname: "Hartley" }, { given: "Wally", surname: "Hartly" }],

@@ -5,13 +5,12 @@ import { mentionsFor, storiesFor } from "../../tree";
 import type { Person } from "../../types";
 import { useBranchStyle } from "../../ui";
 import { PersonFacts, PersonLife, PersonPortrait, RelationText } from "../person/Summary";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.browse.tree.panel;
+import { useStrings } from "../../i18n";
 
 export function TreeProfile({ p, onPick, onClose, onCentre }: {
   p: Person; onPick: (id: string) => void; onClose: () => void; onCentre: () => void;
 }) {
+  const T = useStrings().browse.tree.panel;
   const { D } = useData();
   const bstyle = useBranchStyle();
   const body = useRef<HTMLDivElement>(null);

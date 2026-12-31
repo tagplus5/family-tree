@@ -92,6 +92,7 @@ export const person = {
     /** The reason saved with a change made from a finding. */
     reason: (id: number | string, finding: string) => `Finding #${id}: ${finding}`,
     discussPrefix: (id: number | string, kind: string) => `About finding #${id} (${kind}): `,
+    noted: "Noted.",
     keepNotePrompt: "Note (optional):",
     keepWhyPrompt: "Why does the tree stay as it is? (kept with the finding)",
     keepWhyRequired: "Say why: the reason is the record of your decision.",
@@ -159,6 +160,7 @@ export const person = {
     title: "Life events",
     familyToggle: "Family events",
     married: "Married",
+    marriedWith: "Married",
     /** "Son married: A to B". */
     to: "to",
     undated: "undated",
@@ -337,6 +339,7 @@ export const person = {
     statusLabel: "Status",
     history: "history",
     events: {
+      created: "created",
       assignedTo: (who: string) => `assigned to ${who}`,
       nobody: "nobody",
       agentRun: " (research agent run)",
@@ -431,7 +434,7 @@ export const person = {
       toSave: (n: number) => `${plural(n, "change", "changes")} to save`,
       toSuggest: (n: number) => `${plural(n, "change", "changes")} to suggest`,
       remove: "remove",
-      resolves: (ids: string) => `Resolves finding ${ids}.`,
+      resolves: (ids: (number | string)[]) => `Resolves ${ids.length === 1 ? "finding" : "findings"} #${ids.join(", #")}.`,
       whatWillChange: "What will change",
       working: "Working out the differences…",
       cantApply: (error: string) => `This can't be applied: ${error}`,
@@ -466,7 +469,7 @@ export const person = {
       none: "No changes since the import.",
     },
     runStates: { queued: "queued", running: "running", succeeded: "done", failed: "failed", cancelled: "stopped" } as Record<string, string>,
-    suggestions: (ids: (number | string)[]) => `suggestion #${ids.join(", #")}`,
+    suggestions: (ids: (number | string)[]) => `${ids.length === 1 ? "suggestion" : "suggestions"} #${ids.join(", #")}`,
     allRuns: "All runs →",
     ai: {
       title: "Research with AI",

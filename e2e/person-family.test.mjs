@@ -29,7 +29,7 @@ before(async () => {
   await post("stories", { title: "The Testcase family", people: [id.Bo], sources: [{ title: "An example register", note: "Example archive" }],
     body: `In 1900 a son was born to [[${id.Pat}|Pat Testcase]] and his wife [[${id.Ann}|Ann]].` });
   browser = await chromium.launch();
-  page = await browser.newPage();
+  page = await browser.newPage({ locale: "en-US" });
 }, { timeout: 90_000 });
 after(async () => { await browser?.close(); await srv?.close(); }, { timeout: 30_000 });
 

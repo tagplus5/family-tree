@@ -2,23 +2,23 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useData } from "../../data";
-import { MEDIA_TYPES, Options } from "../../ops";
+import { Options } from "../../ops";
+import { useLabels, useStrings } from "../../i18n";
 import { mediaUrl } from "../../tree";
 import { attachmentImageUrl, documentType, documentUrl } from "../../documents";
 import { LinkMore } from "./Attachments";
 import { usePerson } from "./context";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.person.photos;
 
 const isPdf = (f: string) => /\.pdf$/i.test(f);
-const label = (m: any) => m.caption || MEDIA_TYPES[m.type] || T.photo;
-const metaLine = (m: any) => [MEDIA_TYPES[m.type], m.date, m.place].filter(Boolean).join(" · ");
+const metaLine = (m: any, types: Record<string, string>) => [types[m.type], m.date, m.place].filter(Boolean).join(" · ");
 /** Photos, and attachments that are images (uploaded as files, e.g. by an AI client): both belong in the gallery. */
 export const inGallery = (m: { file: string; image?: boolean }) => !documentType(m.file) || !!m.image;
 const src = (m: any, tree: string | null, preview?: string | null) => m.image && documentType(m.file) ? attachmentImageUrl(m.file, tree, preview) : mediaUrl(m.file, tree, preview);
 
 export function Photos() {
+  const T = useStrings().person.photos;
+  const { MEDIA_TYPES } = useLabels();
+  const label = (m: any) => m.caption || MEDIA_TYPES[m.type] || T.photo;
   const { D, live, editor, tree } = useData();
   const { id, p, openForm } = usePerson();
   const list: any[] = (((D.research as any).media || {})[id] || []).filter(inGallery);
@@ -39,7 +39,7 @@ export function Photos() {
         <figure key={i} className={`photo${m.portrait ? " main" : ""}`} data-i={i} tabIndex={0} role="button" aria-label={T.open(label(m))}
           onClick={() => setOpen(m)} onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); setOpen(m); } }}>
           {isPdf(m.file) ? <div className="doc">{T.pdf}</div> : <img referrerPolicy="no-referrer" loading="lazy" src={src(m, tree, D.previewView)} alt={label(m)} />}
-          <figcaption>{m.portrait && <><span className="badge st-verified">{T.mainPhoto}</span> </>}{label(m)}<br /><span className="muted small">{metaLine(m)}</span></figcaption>
+          <figcaption>{m.portrait && <><span className="badge st-verified">{T.mainPhoto}</span> </>}{label(m)}<br /><span className="muted small">{metaLine(m, MEDIA_TYPES)}</span></figcaption>
         </figure>
       ))}</div> : <p className="muted small">{T.none}</p>}
       {gedcomOnly > 0 && <p className="small muted">{T.notUploaded(gedcomOnly)}</p>}
@@ -54,6 +54,8 @@ const linkedTo = (D: any, id: string, file: string) => Object.entries((D.researc
   .filter(([pid, items]) => pid !== id && D.people[pid] && !D.people[pid].private && items.some((x) => x.file === file)).map(([pid]) => pid);
 
 function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
+  const S = useStrings(), T = S.person.photos;
+  const { MEDIA_TYPES } = useLabels();
   const { D, editor, tree } = useData();
   const { id, change } = usePerson();
   const dlg = useRef<HTMLDialogElement>(null);
@@ -70,7 +72,7 @@ function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
       <form method="dialog" className="lb-close"><button className="icon-btn" aria-label={T.close}>✕</button></form>
       {pdf ? <p><a className="btn" href={mediaUrl(m.file, tree, D.previewView)} target="_blank" rel="noopener">{T.openPdf}</a></p> : <img referrerPolicy="no-referrer" src={src(m, tree, D.previewView)} alt={m.caption || ""} />}
       <div className="lb-meta"><b>{m.caption || T.untitled}</b>{m.portrait && <> <span className="badge st-verified">{T.mainPhoto}</span></>}
-        <div className="small muted">{metaLine(m)}</div>
+        <div className="small muted">{metaLine(m, MEDIA_TYPES)}</div>
         {m.note && <p className="small">{m.note}</p>}{m.source && <p className="small">{T.source(((D.sources as any)[m.source] || {}).title || m.source)}</p>}
         <div className="btn-row">
           {attached && <a className="btn" href={documentUrl(m.file, tree, D.previewView)} download>{S.person.attachments.download}</a>}

@@ -1,5 +1,6 @@
 // User-facing text: browse. See strings/index.ts for the conventions.
 // Paragraphs with code spans are arrays: even items are plain text, odd items are code.
+import { count } from "../format.ts";
 
 export const browse = {
   datesUnknown: "dates unknown",
@@ -12,7 +13,7 @@ export const browse = {
     placeholder: "A name, place, word or \"a phrase\"",
     hint: "Searches names (including spelling variants and names that sound alike), facts, places, notes, citations and transcriptions, stories, findings, to-dos and sources. Every word must appear in the same record; put a phrase in quotes.",
     variants: "Include names that sound alike or are spelled close",
-    count: (n: number) => (n === 1 ? "1 record" : `${n} records`),
+    count: (n: number) => count("en", n, "record", "records"),
     none: "Nothing matches all of those words.",
     more: (n: number) => `Show ${n} more`,
     all: "All",
@@ -40,13 +41,13 @@ export const browse = {
     branchCard: {
       line: (label: string) => `${label} line`,
       born: (place: string) => ` · born ${place}`,
-      people: (n: number) => `${n} people in this branch →`,
+      people: (n: number) => `${count("en", n, "person", "people")} in this branch →`,
     },
     stories: { title: "Stories", all: "All stories →" },
     solid: {
       title: "How solid is this tree?",
       text: "Each person is graded on whether independent records (not just other Ancestry trees) back up who they were.",
-      problems: (n: number) => `${n} data problems flagged automatically →`,
+      problems: (n: number) => `${count("en", n, "data problem", "data problems")} flagged automatically →`,
     },
     questions: { title: "Top open questions", all: "Full research to-do list →", empty: "No research tasks recorded yet." },
   },
@@ -55,7 +56,7 @@ export const browse = {
     line: (label: string) => `${label} line`,
     heading: (label: string) => `The ${label} line`,
     ancestorsOf: (name: string) => `Ancestors of ${name}`,
-    allPeople: (n: number) => `All ${n} people`,
+    allPeople: (n: number) => n === 1 ? "View 1 person" : `All ${n.toLocaleString("en")} people`,
     surnames: "Surnames: ",
     stories: "Stories",
     direct: "Direct ancestors",
@@ -65,14 +66,17 @@ export const browse = {
   people: {
     title: "People",
     filter: "Filter by name or place…",
+    branch: "Filter by family branch",
+    status: "Filter by verification status",
     anyStatus: "Any status",
-    count: (n: number) => `${n} people`,
+    count: (n: number) => count("en", n, "person", "people"),
     noSurname: "No surname",
     none: "No one matches.",
   },
 
   timeline: {
     title: "Timeline",
+    scope: "People on the timeline",
     direct: "Direct ancestors",
     everyone: "Everyone",
     hint: "Shaded rows are historical context.",
@@ -190,7 +194,7 @@ export const browse = {
     },
     photos: {
       title: "Photos",
-      text: (n: number) => [`The Ancestry export references ${n} photos and documents but doesn’t include the files. Download them, upload them to the R2 bucket (or `, "family-data/media/", " for local preview) and list them under ", "media", " in ", "research.json", ", e.g. ", '{"I123": [{"file": "photos/name.jpg", "portrait": true}]}', "."],
+      text: (n: number) => [`The Ancestry export references ${count("en", n, "photo or document", "photos and documents")} but doesn’t include the files. Download them, upload them to the R2 bucket (or `, "family-data/media/", " for local preview) and list them under ", "media", " in ", "research.json", ", e.g. ", '{"I123": [{"file": "photos/name.jpg", "portrait": true}]}', "."],
     },
   },
 } as const;

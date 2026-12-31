@@ -1,14 +1,15 @@
 // Fan charts. Ancestors: a half circle, parents outside their child. Descendants: a full circle (sunburst), each
 // person's slice sized by how many descendants it holds. The home page shows the ancestor fan with links to each
 // person's page; the tree page's Fan view draws the same shapes inside its pan/zoom canvas.
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useCallback, type ReactNode } from "react";
 import { Link } from "react-router";
-import { branchColor, isUnknown, years } from "../../lib";
+import { useLabels, useStrings } from "../../i18n";
+import { branchColor, isUnknown } from "../../lib";
 import { byBirth, spousesOf } from "../../tree";
+import type { Person } from "../../types";
 import { useBrowse, type BTree } from "./shared";
 
 type Branches = Parameters<typeof branchColor>[1];
-import { S } from "../../../../strings/index.ts";
 
 const R0 = 58;
 const RING = [0, 62, 62, 62, 70, 74, 78, 82];
@@ -16,6 +17,13 @@ const RING = [0, 62, 62, 62, 70, 74, 78, 82];
 /** How a slice is wrapped: a link on the home page, a clickable group (data-id) on the tree page. */
 export type Wrap = (id: string, key: string, shape: ReactNode) => ReactNode;
 export interface Fan { content: ReactNode; width: number; height: number }
+type FanTitle = (p?: Person) => string;
+
+export function useFanTitle(): FanTitle {
+  const T = useStrings().browse;
+  const { years } = useLabels();
+  return useCallback((p?: Person) => p ? `${p.name} (${years(p) || T.datesUnknown})` : T.fan.unknown, [T, years]);
+}
 
 const pt = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
 function wedge(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number) {
@@ -65,17 +73,17 @@ function label(p: { given: string; surname: string }, g: number, cx: number, cy:
 }
 
 /** The root person in the middle. `dy` lifts the name into the visible top half of the ancestor fan. */
-function centre(D: BTree, rootId: string, cx: number, cy: number, wrap: Wrap, dy = 0) {
+function centre(D: BTree, rootId: string, cx: number, cy: number, wrap: Wrap, title: FanTitle, dy = 0) {
   const root = D.people[rootId];
   return wrap(rootId, "root", <>
-    <circle cx={cx} cy={cy} r={R0} style={{ fill: "var(--accent)" }}><title>{`${root.name} (${years(root)})`}</title></circle>
+    <circle cx={cx} cy={cy} r={R0} style={{ fill: "var(--accent)" }}><title>{title(root)}</title></circle>
     <text x={cx} y={cy - 4 + dy} textAnchor="middle" fontSize="15" fontWeight="600" style={{ fill: "var(--accent-ink)", fontFamily: "var(--serif)" }}>{clipTo(root.given.split(" ")[0], 10)}</text>
     <text x={cx} y={cy + 12 + dy} textAnchor="middle" fontSize="12" style={{ fill: "var(--accent-ink)" }} opacity=".9">{clipTo(root.surname, 12)}</text>
   </>);
 }
 
 /** Ancestors as a half circle: the root at the bottom centre, each ring a generation, father left of mother. */
-export function ancestorFan(D: BTree, branches: Branches, rootId: string, gens: number, wrap: Wrap): Fan {
+export function ancestorFan(D: BTree, branches: Branches, rootId: string, gens: number, wrap: Wrap, title: FanTitle): Fan {
   const P = D.people, F = D.families;
   const radii = [R0];
   for (let g = 1; g <= gens; g++) radii[g] = radii[g - 1] + (RING[g] || RING[RING.length - 1]);
@@ -97,19 +105,19 @@ export function ancestorFan(D: BTree, branches: Branches, rootId: string, gens: 
       const known = !!p && !isUnknown(p);
       const fill = known ? `color-mix(in srgb, ${branchColor(p!.branch, branches)} ${Math.max(20, 92 - g * 12)}%, var(--card))` : "var(--paper-2)"; // strings-ok (CSS)
       const shape = <>
-        <path d={wedge(size, size, r0, r1, a0, a1)} style={{ fill }} stroke="var(--card)" strokeWidth="1.5"><title>{known ? `${p!.name} (${years(p)})` : S.browse.fan.unknown}</title></path>
+        <path d={wedge(size, size, r0, r1, a0, a1)} style={{ fill }} stroke="var(--card)" strokeWidth="1.5"><title>{title(known ? p : undefined)}</title></path>
         {known && label(p!, g, size, size, r0, r1, (a0 + a1) / 2, span)}
       </>;
       const key = `${g}-${i}`;
       out.push(known ? wrap(id!, key, shape) : <Fragment key={key}>{shape}</Fragment>);
     });
   }
-  out.push(centre(D, rootId, size, size, wrap, -14));
+  out.push(centre(D, rootId, size, size, wrap, title, -14));
   return { content: <>{out}</>, width: size * 2, height: size + 4 };
 }
 
 /** Descendants as a full circle: each child's slice sits outside its parent's, sized by its own descendants. */
-export function descendantFan(D: BTree, branches: Branches, rootId: string, gens: number, wrap: Wrap): Fan {
+export function descendantFan(D: BTree, branches: Branches, rootId: string, gens: number, wrap: Wrap, title: FanTitle): Fan {
   const P = D.people, bb = byBirth(D);
   const kids = (id: string) => spousesOf(D, id).flatMap((s) => s.children.slice().sort(bb)).filter((c, i, a) => P[c] && a.indexOf(c) === i);
   const weight = new Map<string, number>();
@@ -133,7 +141,7 @@ export function descendantFan(D: BTree, branches: Branches, rootId: string, gens
       const p = P[c], r0 = radii[g] + 2, r1 = radii[g + 1];
       const fill = `color-mix(in srgb, ${branchColor(p.branch, branches)} ${Math.max(20, 92 - (g + 1) * 12)}%, var(--card))`; // strings-ok (CSS)
       out.push(wrap(c, `${g + 1}-${c}-${i}`, <>
-        <path d={wedge(size, size, r0, r1, a, b)} style={{ fill }} stroke="var(--card)" strokeWidth="1.5"><title>{`${p.name} (${years(p)})`}</title></path>
+        <path d={wedge(size, size, r0, r1, a, b)} style={{ fill }} stroke="var(--card)" strokeWidth="1.5"><title>{title(p)}</title></path>
         {label(p, g + 1, size, size, r0, r1, (a + b) / 2, span)}
       </>));
       draw(c, g + 1, a, b);
@@ -141,15 +149,16 @@ export function descendantFan(D: BTree, branches: Branches, rootId: string, gens
     });
   };
   draw(rootId, 0, -Math.PI / 2, (3 * Math.PI) / 2); // start at the top, clockwise
-  out.push(centre(D, rootId, size, size, wrap));
+  out.push(centre(D, rootId, size, size, wrap, title));
   return { content: <>{out}</>, width: size * 2, height: size * 2 };
 }
 
 /** The home page's fan: five generations of ancestors, each linking to their page. */
 export function FanChart({ rootId, gens }: { rootId: string; gens: number }) {
+  const S = useStrings(), title = useFanTitle();
   const { D, branches } = useBrowse();
   if (!D.people[rootId]) return null;
-  const fan = ancestorFan(D, branches, rootId, gens, (id, key, shape) => <Link key={key} to={`/person/${id}`}>{shape}</Link>);
+  const fan = ancestorFan(D, branches, rootId, gens, (id, key, shape) => <Link key={key} to={`/person/${id}`}>{shape}</Link>, title);
   return (
     <svg viewBox={`0 0 ${fan.width} ${fan.height}`} role="img" aria-label={S.browse.fan.label(D.people[rootId].name)} fontFamily="Inter, system-ui, sans-serif">
       {fan.content}

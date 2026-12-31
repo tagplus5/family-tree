@@ -6,12 +6,9 @@ import { Link, useLocation } from "react-router";
 import { ApiError, store, useData } from "./data";
 import { Diff, OpText } from "./ops";
 import type { Tree } from "./types";
-import { S } from "../../strings/index.ts";
+import { useStrings } from "./i18n";
 
 const POLL_MS = 1000;
-const T = S.common.chat;
-const TOOL: Record<string, string> = T.tools;
-const HEAD: Record<string, string> = T.heads;
 
 interface Change { id: number; status: string; summary: string; reason: string; sources?: { title?: string; url?: string }[]; ops: any[]; error?: string }
 interface Msg { role: "user" | "assistant" | "notice"; text?: string; parts?: any[] }
@@ -62,12 +59,14 @@ export function Chat() {
 }
 
 function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>["api"]; tree: string | null }) {
+  const T = useStrings().common.chat;
+  const TOOL: Record<string, string> = T.tools, HEAD: Record<string, string> = T.heads;
   const key = `chat:${tree || ""}`;
   const loc = useLocation();
-  const [open, setOpen] = useState(() => !!store.get("chat:open", sessionStorage));
+  const [open, setOpen] = useState(() => !!store.get("chat:open", "sessionStorage"));
   const [state, setState] = useState<State>(EMPTY);
   const [previews, setPreviews] = useState<Record<number, ReactNode>>({});
-  const [draft, setDraft] = useState(() => store.get(`${key}:draft`, sessionStorage) || "");
+  const [draft, setDraft] = useState(() => store.get(`${key}:draft`, "sessionStorage") || "");
   const [deciding, setDeciding] = useState<number | null>(null);
   const chatId = useRef<string | null>(store.get(key));
   const stateRef = useRef(state); stateRef.current = state;
@@ -99,10 +98,10 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
     }
     setState(next);
     if (next.busy && openRef.current) timer.current = window.setTimeout(load, POLL_MS);
-  }, [api, key]);
+  }, [api, key, T]);
 
   useEffect(() => {
-    store.set("chat:open", open ? "1" : null, sessionStorage);
+    store.set("chat:open", open ? "1" : null, "sessionStorage");
     if (open) { ta.current?.focus(); load(); } else clearTimeout(timer.current);
     return () => clearTimeout(timer.current);
   }, [open, load]);
@@ -136,7 +135,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
         (e) => setPreviews((p) => ({ ...p, [ch.id]: <><span className="sev-error">{T.cantApply(e.message)}</span><ol>{ch.ops.map((o, i) => <li key={i}><OpText o={o} /></li>)}</ol></> })),
       );
     }
-  }, [state.changes, api]);
+  }, [state.changes, api, T]);
 
   // keep the log scrolled to the end unless the editor scrolled up
   useEffect(() => { const el = log.current; if (el && (stick.current || sending.current)) el.scrollTop = el.scrollHeight; });
@@ -148,7 +147,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       setState((s) => ({ ...s, messages: [...s.messages, { role: "user", text }], busy: true }));
       const main = document.getElementById("app");
       await api("POST", `chat/${chatId.current}/messages`, { text, page: { path: location.hash.replace(/^#\/?/, ""), title: document.title, text: main ? main.innerText.slice(0, 4000) : "" } });
-      setDraft(""); store.set(`${key}:draft`, null, sessionStorage);
+      setDraft(""); store.set(`${key}:draft`, null, "sessionStorage");
     } catch (e) {
       setState((s) => ({ ...s, busy: false })); note((e as Error).message);
       return;
@@ -224,7 +223,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       </div>
       <form className="chat-form" onSubmit={(ev) => { ev.preventDefault(); const text = draft.trim(); if (text && !state.busy && !sending.current) send(text); }}>
         <textarea ref={ta} name="text" rows={2} placeholder={T.placeholder} aria-label={T.message} value={draft}
-          onChange={(e) => { setDraft(e.target.value); store.set(`${key}:draft`, e.target.value || null, sessionStorage); }}
+          onChange={(e) => { setDraft(e.target.value); store.set(`${key}:draft`, e.target.value || null, "sessionStorage"); }}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); }
             if (ev.key === "Escape") setOpen(false);

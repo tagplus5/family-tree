@@ -3,6 +3,7 @@
 // comment box (findings' "Discuss" fills it in).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useData } from "../../data";
+import { useStrings } from "../../i18n";
 
 /** Reload the page after a write (the tree is loaded once; the hash keeps the route). */
 export const reloadPage = () => location.reload();
@@ -40,6 +41,7 @@ export const usePerson = () => {
 };
 
 export function PersonProvider({ id, children }: { id: string; children: ReactNode }) {
+  const edit = useStrings().person.work.editor.edit;
   const { D, editor, api } = useData();
   const p = D.people[id] as any;
   const [pending, setPendingRaw] = useState<any[]>([]);
@@ -76,9 +78,9 @@ export function PersonProvider({ id, children }: { id: string; children: ReactNo
 
   const change = useCallback(async (ops: any[], m: QueueMeta = {}) => {
     if (!editor) { queue(ops, m); return true; }
-    try { await api("POST", "edit", { reason: m.reason || "Edit", ops }); reloadPage(); return true; }
+    try { await api("POST", "edit", { reason: m.reason || edit, ops }); reloadPage(); return true; }
     catch (e: any) { alert(e.message); return false; }
-  }, [editor, api, queue]);
+  }, [editor, api, queue, edit]);
 
   const value = useMemo<PersonCtx>(() => ({
     id, p, canEdit: editor, pending, setPending, meta, reason, setReason, src, setSrc, scrollTick, queue, change,

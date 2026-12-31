@@ -2,13 +2,12 @@ import { type ReactNode } from "react";
 import { Link } from "react-router";
 import { useData } from "../../data";
 import { documentType } from "../../documents";
-import { isUnknown, PersonLink, years } from "../../lib";
-import { homeFirst, initials, mediaUrl, parentsOf, spousesOf } from "../../tree";
+import { isUnknown, PersonLink } from "../../lib";
+import { initials, mediaUrl, parentsOf, spousesOf } from "../../tree";
+import { useLabels, useStrings } from "../../i18n";
 import { childrenOf, siblingsOf, type OtherParent } from "../../relatives";
 import type { Person } from "../../types";
-import { S } from "../../../../strings/index.ts";
 
-const T = S.person.page;
 type RenderPerson = (id: string) => ReactNode;
 const defaultPersonLink: RenderPerson = (id) => <PersonLink id={id} />;
 
@@ -21,10 +20,13 @@ export function PersonPortrait({ p }: { p: Person }) {
 }
 
 export function PersonLife({ p }: { p: Person }) {
+  const T = useStrings().person.page;
   return <>{p.birth?.date || "?"} – {p.death ? p.death.date || "?" : p.living ? T.living : "?"}</>;
 }
 
 export function RelationText({ p, personLink = defaultPersonLink }: { p: Person; personLink?: RenderPerson }) {
+  const T = useStrings().person.page;
+  const { homeFirst } = useLabels();
   const { D } = useData();
   const first = homeFirst(D);
   if (p.id === D.home) return <>{T.relation.thisIs(first)}</>;
@@ -34,12 +36,16 @@ export function RelationText({ p, personLink = defaultPersonLink }: { p: Person;
 }
 
 function RelLine({ pid, extra, personLink }: { pid?: string | null; extra?: string; personLink: RenderPerson }) {
+  const T = useStrings().person.page;
+  const { years } = useLabels();
   const { D } = useData();
   if (!pid || !D.people[pid]) return <li><span className="muted">{T.unknown}</span></li>;
   return <li><span>{personLink(pid)}{extra && <> <span className="muted small">{extra}</span></>}</span><span className="yrs">{years(D.people[pid])}</span></li>;
 }
 
 export function PersonFacts({ p, personLink }: { p: Person; personLink?: RenderPerson }) {
+  const S = useStrings();
+  const T = S.person.page;
   const { D } = useData();
   const { id } = p;
   const Heading = personLink ? "h3" : "h4";
@@ -55,7 +61,7 @@ export function PersonFacts({ p, personLink }: { p: Person; personLink?: RenderP
         <dt>{T.facts.born}</dt><dd>{p.birth ? <>{p.birth.date || T.facts.dateUnknown}{p.birth.place && <><br /><span className="muted">{p.birth.place}</span></>}</> : <span className="muted">{T.unknown}</span>}</dd>
         {p.death && <><dt>{T.facts.died}</dt><dd>{p.death.date || T.facts.dateUnknown}{p.death.place && <><br /><span className="muted">{p.death.place}</span></>}</dd></>}
         {p.burial && <><dt>{T.facts.buried}</dt><dd>{p.burial.place}{p.burial.note && <><br /><span className="muted">{p.burial.note}</span></>}</dd></>}
-        <dt>{T.facts.sex}</dt><dd>{p.sex === "M" ? T.facts.male : p.sex === "F" ? T.facts.female : <span className="sev-warn">{T.facts.sexNotRecorded}</span>}{p.sexOriginal && <> <span className="small muted">{T.facts.sexCorrected(p.sexOriginal || "—")}</span></>}</dd>
+        <dt>{T.facts.sex}</dt><dd>{p.sex === "M" ? T.facts.male : p.sex === "F" ? T.facts.female : <span className="sev-warn">{T.facts.sexNotRecorded}</span>}{p.sexOriginal && <> <span className="small muted">{T.facts.sexCorrected(S.common.fields[p.sexOriginal] || p.sexOriginal)}</span></>}</dd>
       </dl>
       <Heading>{T.facts.parents}</Heading>
       {parents.length ? parents.map(({ father, mother }, i) => (

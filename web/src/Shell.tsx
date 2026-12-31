@@ -1,16 +1,12 @@
-// The frame around every page: header (brand, navigation, search, theme), the owner's preview bar, and the footer.
+// The frame around every page: header (brand, navigation, search, language, theme), the owner's preview bar, and the footer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { store, useData } from "./data";
 import { Chat } from "./Chat";
-import { isUnknown, useSite, years } from "./lib";
+import { isUnknown, useSite } from "./lib";
 import { indexFor, search } from "./search";
-import { S } from "../../strings/index.ts";
-
-const T = S.common.shell;
-
-const N = S.common.nav;
-const NAV: [string, string][] = [["/tree", N.tree], ["/people", N.people], ["/stories", N.stories], ["/places", N.places], ["/timeline", N.timeline], ["/research", N.research]];
+import { useLabels, useLanguage, useStrings } from "./i18n";
+import { languages, type Locale } from "../../strings/locale.ts";
 
 /** Per-branch colours from the tree's config, as CSS variables (light and dark). */
 function BranchColors() {
@@ -25,13 +21,15 @@ function BranchColors() {
 }
 
 function Search() {
+  const S = useStrings(), T = S.common.shell;
+  const { years } = useLabels();
   const { D, branches } = useData();
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [sel, setSel] = useState(-1);
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   // Names first, including alternate names, spelling variants and sound-alikes; the last row searches every record.
-  const hits = useMemo(() => (q.trim() ? search(indexFor(D), q, { kinds: ["person"], namesOnly: true }) : [])
-    .filter((h) => !isUnknown(D.people[h.id])).slice(0, 10), [q, D]);
+  const hits = useMemo(() => (q.trim() ? search(indexFor(D, S), q, { kinds: ["person"], namesOnly: true }) : [])
+    .filter((h) => !isUnknown(D.people[h.id])).slice(0, 10), [q, D, S]);
   const allPath = `/search?q=${encodeURIComponent(q.trim())}`;
   useEffect(() => {
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
@@ -63,7 +61,57 @@ function Search() {
   );
 }
 
+function LanguageSwitch({ onOpen }: { onOpen: () => void }) {
+  const { strings: S, choose, busy, failure, dismiss } = useLanguage();
+  const T = S.common.shell.language;
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
+  const options = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    options.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    const outside = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+  function close() {
+    setOpen(false);
+    button.current?.focus({ preventScroll: true });
+  }
+  return <div className="language-switch" ref={root} onKeyDown={(e) => {
+    if (!open && failure && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismiss(); close(); }
+    if (!open) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+    const items = Array.from(options.current!.querySelectorAll("button"));
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 :
+      e.key === "ArrowUp" ? (index + items.length - 1) % items.length : e.key === "ArrowDown" ? (index + 1) % items.length : -1;
+    if (next >= 0) { e.preventDefault(); e.stopPropagation(); items[next].focus(); }
+  }}>
+    <button id="language" type="button" className="icon-btn" ref={button} aria-controls="language-options" aria-expanded={open}
+      aria-label={`${T.label} (${languages[S.locale]})`} title={T.label} aria-disabled={busy} aria-busy={busy}
+      onClick={() => { if (!busy) { if (!open) onOpen(); setOpen(!open); } }}>
+      {S.locale.toUpperCase()}
+    </button>
+    <div id="language-options" role="group" aria-label={T.label} ref={options} hidden={!open}>
+      {(Object.keys(languages) as Locale[]).map((locale) =>
+        <button type="button" lang={locale} key={locale} aria-pressed={S.locale === locale}
+          onClick={() => { close(); void choose(locale); }}>{languages[locale]}</button>)}
+    </div>
+    {!open && failure && <div className="language-notice small" role="alert">
+      <button type="button" className="notice-close" aria-label={T.close} onClick={() => { dismiss(); close(); }}>×</button>
+      {T[failure.message]}{" "}
+      {failure.message === "saveFailed" && <button type="button" className="linklike" onClick={() => { close(); void choose(failure.locale); }}>{T.retry}</button>}
+    </div>}
+  </div>;
+}
+
 function ThemeToggle() {
+  const T = useStrings().common.shell;
   return <button id="theme" className="icon-btn" aria-label={T.theme} title={T.theme} onClick={() => {
     const root = document.documentElement;
     const cur = root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); // strings-ok (a media query)
@@ -75,6 +123,7 @@ function ThemeToggle() {
 }
 
 function TreeSwitch() {
+  const T = useStrings().common.shell;
   const { account, tree } = useData();
   if (!account || account.trees.length < 2) return null;
   return <select className="tree-switch" aria-label={T.treeSwitch} value={tree || ""} onChange={(e) => {
@@ -89,14 +138,17 @@ function TreeSwitch() {
 }
 
 function PreviewBar() {
+  const T = useStrings().common.shell;
   const { D } = useData();
   if (!D.previewView) return null;
   return <div className="preview-bar">{T.preview.before}<b>{D.previewView}</b>{T.preview.after}{" "}
-    <button className="btn" onClick={() => { store.set("previewView", null, sessionStorage); location.reload(); }}>{T.preview.exit}</button></div>;
+    <button className="btn" onClick={() => { store.set("previewView", null, "sessionStorage"); location.reload(); }}>{T.preview.exit}</button></div>;
 }
 
 export function Shell({ children }: { children: ReactNode }) {
   const { D, account, people } = useData();
+  const { shell: T, nav: N } = useStrings().common;
+  const NAV = [["/tree", N.tree], ["/people", N.people], ["/stories", N.stories], ["/places", N.places], ["/timeline", N.timeline], ["/research", N.research]];
   const site = useSite();
   const loc = useLocation();
   const [menu, setMenu] = useState(false);
@@ -143,6 +195,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <TreeSwitch />
           </nav>
           <Search />
+          <LanguageSwitch onOpen={() => setMenu(false)} />
           <ThemeToggle />
         </div>
       </header>
