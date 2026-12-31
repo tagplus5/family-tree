@@ -5,29 +5,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useData } from "../data";
+import { useLabels, useStrings } from "../i18n";
 import { PersonLink, useTitle } from "../lib";
-import { eventLabel, mediaUrl } from "../tree";
+import { mediaUrl } from "../tree";
 import { attachmentImageUrl, documentType, documentUrl } from "../documents";
-import { enclosing, isPhoto, km, placeIndex, rollup, storiesAt, within } from "../places";
+import { enclosing, isPhoto, km, placeIndex, rollup, storiesAt, visitPeriod, within } from "../places";
 import { PCard, useBrowse, type Place as PlaceRec } from "./browse/shared";
 import { PlaceForm } from "./browse/PlaceForm";
 import { cssVar, el, useLeaflet } from "./browse/useLeaflet";
 import { StoryCard } from "./Stories";
 import { NotFound } from "./NotFound";
-import { S } from "../../../strings/index.ts";
 
-const T = S.places.place;
 const NEAR_KM: Record<string, number> = { building: 2, street: 3, church: 3, cemetery: 3, landmark: 3, district: 10, city: 60, county: 100, region: 300, country: 800 };
-const years = (n: { from?: number; to?: number }) => (n.from && n.to ? `${n.from}–${n.to}` : n.from ? T.since(n.from) : n.to ? T.until(n.to) : "");
 
 export function Place() {
+  const S = useStrings();
+  const T = S.places.place;
+  const { eventLabel, shortYear } = useLabels();
   const { key = "" } = useParams();
   const { D, people } = useBrowse();
   const { live, tree } = useData();
   const navigate = useNavigate();
   const places: Record<string, PlaceRec> = D.places || {};
   const pl = places[key];
-  const built = placeIndex(D, people);
+  const built = placeIndex(D, people, S.locale);
   useTitle(pl ? pl.name : null);
   const [form, setForm] = useState<"edit" | "inside" | null>(null);
   useEffect(() => { setForm(null); }, [key]); // a form open on one place never saves onto the next
@@ -43,6 +44,7 @@ export function Place() {
 
   const box = useRef<HTMLDivElement>(null);
   const { M, status } = useLeaflet(box, { scrollWheelZoom: false });
+  const fitted = useRef<string | null>(null);
   const nav = useRef(navigate);
   nav.current = navigate;
   useEffect(() => {
@@ -65,6 +67,9 @@ export function Place() {
     }
     L.circleMarker([pl.lat, pl.lng], { radius: 9, color: ink, weight: 3, fillColor: ink, fillOpacity: pl.approx ? 0.15 : 0.5, dashArray: pl.approx ? "3 3" : undefined })
       .bindTooltip(el("span", {}, pl.name)).addTo(layer);
+    // A translated tree rebuilds the index. Keep the current zoom and position until another place opens.
+    if (fitted.current === key) return;
+    fitted.current = key;
     if (pts.length > 1) M.map.fitBounds(pts, { padding: [24, 24], maxZoom: 15, animate: false });
     else M.map.setView([pl.lat, pl.lng], pl.type === "country" ? 5 : pl.type === "region" || pl.type === "county" ? 8 : 12, { animate: false });
   }, [M, key, pl?.lat, pl?.lng, near]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -76,7 +81,8 @@ export function Place() {
   const docs = all.artifacts.filter((a) => !isPhoto(a.m));
   const stories = storiesAt(D, { name: pl.name, short: pl.short, texts: built.index[key]?.texts || [], names: pl.names });
   const events = all.visits.filter((v) => !v.again);
-  const what = (pid: string) => [...new Set(all.visits.filter((v) => v.p.id === pid).map((v) => eventLabel(v.e).toLowerCase()))].join(", ");
+  const years = (n: { from?: number; to?: number }) => (n.from && n.to ? `${n.from}–${n.to}` : n.from ? T.since(n.from) : n.to ? T.until(n.to) : "");
+  const what = (pid: string) => [...new Set(all.visits.filter((v) => v.p.id === pid).map((v) => eventLabel(v.e).toLocaleLowerCase(S.locale)))].join(", ");
   const at = (k: string) => (k === key ? null : <Link className="small" to={`/place/${k}`}>{places[k]?.short || places[k]?.name}</Link>);
   const count = (k: string) => rollup(built, k);
   // the usual wording at each place goes without saying; a different one is shown with its event
@@ -93,7 +99,7 @@ export function Place() {
       <h1>{pl.short || pl.name}</h1>
       <p className="muted">
         {pl.type && <span className="chip">{T.types[pl.type as keyof typeof T.types] || pl.type}</span>} {up.length > 0 && <>{T.inPlace(places[up[up.length - 1]].name)} · </>}
-        {T.summary(all.people.length, events.length, all.artifacts.length)}{all.from ? ` · ${all.from === all.to ? all.from : `${all.from}–${all.to}`}` : ""}
+        {T.summary(all.people.length, events.length, all.artifacts.length)}{visitPeriod(all.visits, shortYear)}
       </p>
       {pl.names && pl.names.length > 0 && <p className="small">{T.alsoCalled}{pl.names.map((n, i) => <span key={i}>{i > 0 && "; "}<b>{n.name}</b>{years(n) && <span className="muted"> ({years(n)})</span>}</span>)}</p>}
       {pl.note && <p className="place-note">{pl.note}</p>}
@@ -141,7 +147,7 @@ export function Place() {
             <h2>{T.timelineTitle}</h2>
             <ol className="timeline-list place-tl">{events.map((v, i) => (
               <li key={i}><div className="t-date">{v.e.dateDisplay || T.undated}</div><span className="t-dot" style={{ ["--bc" as any]: `var(--b-${v.p.branch || "other"})` }}></span>
-                <div className="t-body"><PersonLink id={v.p.id} /> — {eventLabel(v.e).toLowerCase()}{v.spouse ? <> {T.with} <PersonLink id={v.spouse} /></> : null} {at(v.at)}
+                <div className="t-body"><PersonLink id={v.p.id} /> — {eventLabel(v.e).toLocaleLowerCase(S.locale)}{v.spouse ? <> {T.with} <PersonLink id={v.spouse} /></> : null} {at(v.at)}
                   {v.e.place && v.e.place !== usual[v.at] && v.e.place !== places[v.at]?.name && <div className="t-note">{T.recorded(v.e.place)}</div>}</div></li>
             ))}</ol>
           </section>}

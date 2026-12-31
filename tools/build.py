@@ -14,6 +14,7 @@ Outputs (in --out):
   seed.sql        full-replace load for Cloudflare D1:
                   npm run db:load
 """
+import calendar
 import json
 import re
 import sys
@@ -39,6 +40,8 @@ MONTHS = {
     "okt": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
 APPROX = re.compile(r"\b(abt\.?|about|circa|ca\.?|c\.|est\.?|estimated|bef\.?|before|aft\.?|after|bet\.?|between)\b", re.I)
+# Display prefixes must not affect best_event ranking or the birth year used by privacy checks.
+DISPLAY_PREFIX = re.compile(r"^(c\.(?=\s|\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after)\b\.?)", re.I)
 
 
 def parse_date(raw):
@@ -88,27 +91,99 @@ def parse_date(raw):
     return out
 
 
+def date_point(pd, text=None):
+    """Use only the tokens we can display without losing a qualifier or an endpoint."""
+    if not pd or not pd.get("year") or pd["year"] < 1000:
+        return None
+    s = (pd["text"] if text is None else text).replace(",", " ").strip()
+    if not re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", s):
+        shape = "".join("Y" if re.fullmatch(r"\d{4}", t) else "D" if re.fullmatch(r"\d{1,2}", t)
+                        else "M" if t.lower().rstrip(".") in MONTHS else "?" for t in s.split())
+        if shape not in ("Y", "MY", "DMY", "MDY"):
+            return None
+    y, m, d = pd["year"], pd.get("month"), pd.get("day")
+    if m is not None and not 1 <= m <= 12:
+        return None
+    if d is not None and (not m or not 1 <= d <= calendar.monthrange(y, m)[1]):
+        return None
+    return {k: v for k, v in (("year", y), ("month", m), ("day", d)) if v is not None}
+
+
+def date_parts(pd):
+    """Neutral display values only. Keep the original text, precision and the legacy sort key separate."""
+    if not pd or not pd.get("year"):
+        return None
+    if pd.get("range"):
+        if not re.fullmatch(r"\d{4}\s*-\s*\d{4}", pd["text"]):
+            return None
+        a, b = pd["range"]
+        return {"year": a, "qualifier": "range", "end": {"year": b}}
+    between = re.fullmatch(r"bet(?:ween)?\.?\s+(.+?)\s+and\s+(.+)", pd["text"], re.I)
+    interval = between or re.fullmatch(r"from\s+(.+?)\s+to\s+(.+)", pd["text"], re.I)
+    if interval:
+        start, end = (date_point(parse_date(s)) for s in interval.groups())
+        if not start or not end:
+            return None
+        return {**start, "qualifier": "between" if between else "from", "end": end}
+    prefix = DISPLAY_PREFIX.match(pd["text"])
+    parts = date_point(pd, pd["text"][prefix.end():] if prefix else pd["text"])
+    if parts and prefix:
+        q = prefix.group(1).lower().rstrip(".")
+        parts["qualifier"] = "before" if q in ("bef", "before") else "after" if q in ("aft", "after") else "about"
+    return parts
+
+
+def date_bounds(parts, include_estimates=False):
+    """Use the possible calendar dates for diagnostics, separately from the sort key."""
+    unknown = (-float("inf"), float("inf"))
+    if not parts or (not include_estimates and parts.get("qualifier") == "about"):
+        return unknown
+    last = parts.get("end", parts)
+    month = last.get("month", 12)
+    low = parts["year"] * 10000 + parts.get("month", 1) * 100 + parts.get("day", 1)
+    high = last["year"] * 10000 + month * 100 + (last.get("day") or calendar.monthrange(last["year"], month)[1])
+    if low > high:
+        return unknown
+    if parts.get("qualifier") == "before":
+        return -float("inf"), low - 1
+    if parts.get("qualifier") == "after":
+        return high + 1, float("inf")
+    return low, high
+
+
+def recorded_year(parts):
+    return parts["year"] if parts and not parts.get("qualifier") and not parts.get("end") else None
+
+
+def completed_years(birth, event):
+    if not recorded_year(birth) or not recorded_year(event):
+        return None
+    first_birth, last_birth = date_bounds(birth)
+    first_event, last_event = date_bounds(event)
+    years = event["year"] - birth["year"]
+    lo = years - int(first_event % 10000 < last_birth % 10000)
+    hi = years - int(last_event % 10000 < first_birth % 10000)
+    return {"min": lo, "max": hi, "value": lo if lo == hi else [lo, hi], "label": str(lo) if lo == hi else f"{lo}–{hi}"}
+
+
 def fmt_date(pd):
-    if not pd or pd.get("year") is None:
+    parts = date_parts(pd)
+    if not parts:
         return pd["text"] if pd else ""
     names = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    parts = []
-    if pd.get("day") and pd.get("month"):
-        parts.append(str(pd["day"]))
-    if pd.get("month"):
-        parts.append(names[pd["month"]])
-    parts.append(str(pd["year"]))
-    s = " ".join(parts)
-    q = pd.get("qualifier")
-    if pd.get("range"):
-        return f"{pd['range'][0]}–{pd['range'][1]}"
-    if q in ("bef", "before"):
-        return "before " + s
-    if q in ("aft", "after"):
-        return "after " + s
-    if pd.get("approx"):
-        return "c. " + s
-    return s
+
+    def point(p):
+        return " ".join(str(x) for x in (p.get("day"), names[p.get("month", 0)], p["year"]) if x)
+
+    start, q = point(parts), parts.get("qualifier")
+    if "end" in parts:
+        end = point(parts["end"])
+        if q == "between":
+            return f"between {start} and {end}"
+        if q == "from":
+            return f"from {start} to {end}"
+        return f"{start}–{end}"
+    return {"before": "before ", "after": "after ", "about": "c. "}.get(q, "") + start
 
 
 def clean_place(p):
@@ -120,17 +195,19 @@ def clean_place(p):
     return p.strip(", ")
 
 
-def display_name(person):
-    if not person["names"]:
-        return "Unknown"
-    n = person["names"][0]
-    g = (n["given"] or "").strip()
-    s = (n["surname"] or "").strip()
+def primary_name(person):
+    n = person["names"][0] if person["names"] else {}
+    g = (n.get("given") or "").strip()
+    s = (n.get("surname") or "").strip()
     if g in ("?", "") and s in ("?", ""):
-        return "Unknown"
+        return {"name": "Unknown", "nameKind": "unknown"}
     if g in ("?", ""):
-        g = "(unknown)"
-    return f"{g} {s}".strip()
+        return {"name": f"(unknown) {s}", "nameKind": "missingGiven"}
+    return {"name": f"{g} {s}".strip()}
+
+
+def display_name(person):
+    return primary_name(person)["name"]
 
 
 def best_event(events, typ):
@@ -185,8 +262,25 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
     overrides = research.get("overrides", {})
     issues = []
 
-    def issue(pid, severity, kind, msg):
-        issues.append({"person": pid, "severity": severity, "kind": kind, "message": msg})
+    def issue(pid, severity, kind, msg, **params):
+        item = {"person": pid, "severity": severity, "kind": kind, "message": msg}
+        if params:
+            item["params"] = params
+        issues.append(item)
+
+    def issue_date(summary):
+        parts = summary.get("dateParts")
+        if not parts:
+            return {"date": summary["date"]}
+        return {"date": summary["date"], "dateParts": parts}
+
+    def issue_name(person):
+        display = primary_name(person)
+        if "nameKind" not in display:
+            return display["name"]
+        if display["nameKind"] == "unknown":
+            return {"kind": "unknown"}
+        return {"kind": display["nameKind"], "surname": (person["names"][0].get("surname") or "").strip()}
 
     # ---------- normalise events ----------
     for pid, p in P.items():
@@ -206,10 +300,12 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 e["misfiled"] = True
                 issue(pid, "warn", "misfiled-event",
                       f"{e['type']} event dated {e.get('date')} is really a relative's event (“{note}”). "
-                      "Ancestry exports these 'family events' as if they were the person's own.")
+                      "Ancestry exports these 'family events' as if they were the person's own.",
+                      event=e["type"], date=e.get("date"), note=note)
             if e["pdate"] and (e["pdate"].get("malformed") or e["pdate"].get("nonstandard")) and e.get("date"):
                 issue(pid, "info", "date-format",
-                      f"Non-standard {e['type'].lower()} date “{e['date']}” — rewrite as e.g. “17 Mar 1923”.")
+                      f"Non-standard {e['type'].lower()} date “{e['date']}” — rewrite as e.g. “17 Mar 1923”.",
+                      event=e["type"], date=e["date"])
         for f_id in p["fams"]:
             pass
     for fid, f in F.items():
@@ -219,19 +315,26 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 e["place"] = clean_place(e["place"])
             if e["pdate"] and e.get("date") and (e["pdate"].get("malformed") or e["pdate"].get("nonstandard")):
                 issue(f.get("husband") or f.get("wife"), "warn" if e["pdate"].get("year") is None else "info",
-                      "date-format", f"Family {fid}: {e['type'].lower()} date “{e['date']}” is malformed.")
+                      "date-format", f"Family {fid}: {e['type'].lower()} date “{e['date']}” is malformed.",
+                      event=e["type"], date=e["date"], family=fid)
 
     # ---------- summary fields ----------
+    def summary(event):
+        if not event:
+            return None
+        pd = event["pdate"]
+        return {"date": fmt_date(pd), "dateParts": date_parts(pd), "year": pd["year"] if pd else None,
+                "place": event.get("place", ""), "sort": pd["sort"] if pd else None}
+
     this_year = date.today().year
     for pid, p in P.items():
-        p["name"] = display_name(p)
-        p["given"] = p["names"][0]["given"] if p["names"] else ""
-        p["surname"] = p["names"][0]["surname"] if p["names"] else ""
+        p.update(primary_name(p))
+        name = p["names"][0] if p["names"] else {}
+        p["given"] = name.get("given") or ""
+        p["surname"] = name.get("surname") or ""
         b, d, bu = best_event(p["events"], "Birth"), best_event(p["events"], "Death"), best_event(p["events"], "Burial")
-        p["birth"] = {"date": fmt_date(b["pdate"]), "year": b["pdate"]["year"] if b and b["pdate"] else None,
-                      "place": b.get("place", ""), "sort": b["pdate"]["sort"] if b and b["pdate"] else None} if b else None
-        p["death"] = {"date": fmt_date(d["pdate"]), "year": d["pdate"]["year"] if d and d["pdate"] else None,
-                      "place": d.get("place", ""), "sort": d["pdate"]["sort"] if d and d["pdate"] else None} if d else None
+        p["birth"] = summary(b)
+        p["death"] = summary(d)
         p["burial"] = {"place": bu.get("place", ""), "note": bu.get("note", "")} if bu else None
         by = p["birth"]["year"] if p["birth"] else None
         p["living"] = (not p["death"]) and (by is None or by > this_year - 100) and not p.get("deceased")
@@ -245,24 +348,26 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         if overrides.get(pid, {}).get("living") is not None:
             p["living"] = overrides[pid]["living"]
         # distinct birth years from different records
-        byears = sorted({e["pdate"]["year"] for e in p["events"]
-                         if e["type"] == "Birth" and e.get("pdate") and e["pdate"].get("year")})
+        byears = sorted({y for e in p["events"] if e["type"] == "Birth" and (y := recorded_year(date_parts(e["pdate"])))})
         if len(byears) > 1 and byears[-1] - byears[0] >= 2:
             issue(pid, "warn", "conflicting-dates",
-                  f"Records disagree on birth year: {', '.join(map(str, byears))}.")
+                  f"Records disagree on birth year: {', '.join(map(str, byears))}.", years=", ".join(map(str, byears)))
         bplaces = {e.get("place") for e in p["events"] if e["type"] == "Birth" and e.get("place")}
         if len(bplaces) > 1:
-            issue(pid, "info", "conflicting-places", "Different birthplaces recorded: " + " / ".join(sorted(bplaces)))
+            place_names = " / ".join(sorted(bplaces))
+            issue(pid, "info", "conflicting-places", "Different birthplaces recorded: " + place_names, places=place_names)
         if not p["sex"]:
             issue(pid, "warn", "missing-sex", "Sex is not recorded.")
         if len(p["famc"]) > 1:
-            names = []
+            parents = []
             for fc in p["famc"]:
                 f = F[fc]
-                names.append(" & ".join(display_name(P[x]) for x in (f["husband"], f["wife"]) if x))
+                parents.append([P[x] for x in (f["husband"], f["wife"]) if x])
+            names = [" & ".join(display_name(x) for x in pair) for pair in parents]
             issue(pid, "error", "multiple-parents",
                   "Attached to more than one set of parents: " + " | ".join(names) + ". Only one can be right "
-                  "(unless one is an adoptive/step family — mark it so).")
+                  "(unless one is an adoptive/step family — mark it so).",
+                  parents=[[issue_name(x) for x in pair] for pair in parents])
         if p["sex"] == "F":
             own = [(n.get("surname") or "").strip() for n in p["names"] if (n.get("surname") or "").strip()]
             lower = {x.lower() for x in own}
@@ -273,7 +378,8 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 fathers = [F[fc]["husband"] for fc in p["famc"] if F[fc]["husband"]]
                 if any(sur(h) == low for h in husbands) and not any(sur(h) == low for h in fathers):
                     issue(pid, "info", "married-surname",
-                          f"Recorded only under her husband's surname ({own[0]}). Add her maiden name, or leave the surname blank if it isn't known.")
+                          f"Recorded only under her husband's surname ({own[0]}). Add her maiden name, or leave the surname blank if it isn't known.",
+                          surname=own[0])
 
     # No birth year of their own: estimate one from close relatives (parent + 25, spouse or sibling the same,
     # child - 25; the youngest estimate wins) and treat them as living when it falls within the last 100 years.
@@ -308,36 +414,44 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
     for fid, f in F.items():
         h, w = f["husband"], f["wife"]
         if h and P[h]["sex"] == "F":
-            issue(h, "error", "sex-role", f"Recorded as female but is the husband in family {fid}.")
+            issue(h, "error", "sex-role", f"Recorded as female but is the husband in family {fid}.",
+                  family=fid, role="husband")
         if w and P[w]["sex"] == "M":
-            issue(w, "error", "sex-role", f"Recorded as male but is the wife in family {fid}.")
+            issue(w, "error", "sex-role", f"Recorded as male but is the wife in family {fid}.",
+                  family=fid, role="wife")
         for parent_id, role, lo, hi in ((h, "father", 16, 70), (w, "mother", 14, 50)):
-            if not parent_id or not P[parent_id]["birth"] or not P[parent_id]["birth"]["year"]:
+            if not parent_id:
                 continue
-            py = P[parent_id]["birth"]["year"]
+            parent_birth = (P[parent_id]["birth"] or {}).get("dateParts")
+            py = recorded_year(parent_birth)
             for c in f["children"]:
                 cb = P[c]["birth"]
-                if not cb or not cb["year"]:
-                    continue
-                age = cb["year"] - py
-                if age < lo or age > hi:
+                age = completed_years(parent_birth, (cb or {}).get("dateParts"))
+                if age and (age["max"] < lo or age["min"] > hi):
                     issue(c, "error", "parent-age",
-                          f"{P[parent_id]['name']} (b. {py}) would be {age} as {role} at this birth ({cb['year']}).")
+                          f"{P[parent_id]['name']} (b. {py}) would be {age['label']} as {role} at this birth ({cb['year']}).",
+                          name=issue_name(P[parent_id]), role=role, year=py, age=age["value"], birth=cb["year"])
             pd = P[parent_id]["death"]
-            if pd and pd["sort"]:
+            if pd and pd["dateParts"]:
+                latest = date_bounds(pd["dateParts"])[1] + (10000 if role == "father" else 0)
                 for c in f["children"]:
                     cb = P[c]["birth"]
-                    if cb and cb["sort"] and cb["sort"] > pd["sort"] + (10000 if role == "father" else 0):
+                    if date_bounds((cb or {}).get("dateParts"))[0] > latest:
                         issue(c, "error", "born-after-parent-death",
-                              f"Born {cb['date']} after {role} {P[parent_id]['name']} died ({pd['date']}).")
+                              f"Born {cb['date']} after {role} {P[parent_id]['name']} died ({pd['date']}).",
+                              name=issue_name(P[parent_id]), role=role, birth=issue_date(cb), death=issue_date(pd))
         for e in f["events"]:
-            if e["type"] == "Marriage" and e.get("pdate") and e["pdate"].get("year"):
-                for sp in (h, w):
-                    if sp and P[sp]["birth"] and P[sp]["birth"]["year"]:
-                        age = e["pdate"]["year"] - P[sp]["birth"]["year"]
-                        if age < 14:
-                            issue(sp, "error", "marriage-age",
-                                  f"Would be {age} at marriage ({e.get('date')}) in family {fid}.")
+            if e["type"] != "Marriage":
+                continue
+            marriage = date_parts(e.get("pdate"))
+            for sp in (h, w):
+                if not sp:
+                    continue
+                age = completed_years((P[sp]["birth"] or {}).get("dateParts"), marriage)
+                if age and age["max"] < 14:
+                    issue(sp, "error", "marriage-age",
+                          f"Would be {age['label']} at marriage ({e.get('date')}) in family {fid}.",
+                          age=age["value"], date=e["date"], family=fid)
         # one parent here, but that parent is half of a couple in another family: the children are probably the couple's
         if bool(h) != bool(w) and f["children"]:
             par = h or w
@@ -345,71 +459,84 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
             if other:
                 issue(par, "info", "one-parent-family",
                       f"Family {fid} records only {P[par]['name']} as a parent, but {P[par]['name']} also has a spouse in family {other}. "
-                      "If these children belong to that couple, merge the two families.")
+                      "If these children belong to that couple, merge the two families.",
+                      family=fid, name=issue_name(P[par]), other=other)
         # siblings implausibly close
         kids = sorted([c for c in f["children"] if P[c]["birth"] and P[c]["birth"]["sort"]
                        and not (P[c]["events"] and all((e.get("pdate") or {}).get("approx") for e in P[c]["events"] if e["type"] == "Birth"))],
                       key=lambda c: P[c]["birth"]["sort"])
     for pid, p in P.items():
-        if p["birth"] and p["death"] and p["birth"]["sort"] and p["death"]["sort"] and p["death"]["sort"] < p["birth"]["sort"]:
+        birth, death = ((p[key] or {}).get("dateParts") for key in ("birth", "death"))
+        if date_bounds(death)[1] < date_bounds(birth)[0]:
             issue(pid, "error", "death-before-birth", "Death date is before birth date.")
-        if p["birth"] and p["death"] and p["birth"]["year"] and p["death"]["year"] and p["death"]["year"] - p["birth"]["year"] > 105:
-            issue(pid, "warn", "age", f"Would have lived {p['death']['year'] - p['birth']['year']} years.")
+        age = completed_years(birth, death)
+        if age and age["min"] > 105:
+            issue(pid, "warn", "age", f"Would have lived {age['label']} years.", age=age["value"])
         for e in p["events"]:
-            y = (e.get("pdate") or {}).get("year")
-            if y is None or e["type"] not in LIFE_EVENTS:
+            if e["type"] not in LIFE_EVENTS:
                 continue
-            if p["birth"] and p["birth"]["year"] and y < p["birth"]["year"]:
-                issue(pid, "warn", "event-outside-life", f"{e['type']} dated {e.get('date')} is before the birth ({p['birth']['year']}); it may belong to someone else.")
-            elif p["death"] and p["death"]["year"] and y > p["death"]["year"]:
-                issue(pid, "warn", "event-outside-life", f"{e['type']} dated {e.get('date')} is after the death ({p['death']['year']}); it may belong to someone else.")
+            earliest, latest = date_bounds(date_parts(e.get("pdate")))
+            if recorded_year(birth) and latest < birth["year"] * 10000 + 101:
+                issue(pid, "warn", "event-outside-life", f"{e['type']} dated {e.get('date')} is before the birth ({p['birth']['year']}); it may belong to someone else.",
+                      event=e["type"], date=e["date"], beforeBirth=True, year=p["birth"]["year"])
+            elif recorded_year(death) and earliest > death["year"] * 10000 + 1231:
+                issue(pid, "warn", "event-outside-life", f"{e['type']} dated {e.get('date')} is after the death ({p['death']['year']}); it may belong to someone else.",
+                      event=e["type"], date=e["date"], beforeBirth=False, year=p["death"]["year"])
         for t in ("Birth", "Death"):
             n = sum(1 for e in p["events"] if e["type"] == t)
             if n > 1:
-                issue(pid, "info", "duplicate-event", f"{n} {t.lower()} events recorded. Keep one and move the citations onto it, or note why they differ.")
+                issue(pid, "info", "duplicate-event", f"{n} {t.lower()} events recorded. Keep one and move the citations onto it, or note why they differ.",
+                      event=t, count=n)
         for e in p["events"]:
-            y = (e.get("pdate") or {}).get("year")
-            if y is None:
+            if not e.get("citations"):
                 continue
-            for c in e.get("citations") or []:
+            # Source checks keep the recorded estimate and its qualifier in the warning.
+            earliest = date_bounds(date_parts(e.get("pdate")), include_estimates=True)[0]
+            for c in e["citations"]:
                 title = (S[c["source"]].get("title") if c.get("source") and c["source"] in S else None) or c.get("title") or ""
                 if not re.search("census", title, re.I):
                     continue
                 years = sorted({int(m) for m in RX_YEAR.findall(title)})
-                if len(years) == 1 and y > years[0]:
-                    issue(pid, "warn", "cited-after-record", f"{e['type']} dated {e.get('date')} cites the {years[0]} census (“{title}”), taken before it.")
+                if len(years) == 1 and earliest > years[0] * 10000 + 1231:
+                    issue(pid, "warn", "cited-after-record", f"{e['type']} dated {e.get('date')} cites the {years[0]} census (“{title}”), taken before it.",
+                          event=e["type"], date=e["date"], year=years[0], title=title)
                     break
 
     # possible duplicates: same death date (full) or same given+surname+birth year
     by_death = defaultdict(list)
     for pid, p in P.items():
         d = p["death"]
-        if d and d["sort"] and d["date"] and len(d["date"].split()) == 3 and not d["date"].startswith("c."):
+        parts = d and d.get("dateParts")
+        if parts and parts.get("day") and parts.get("month") and not parts.get("qualifier") and not parts.get("end"):
             by_death[d["sort"]].append(pid)
     for k, ids in by_death.items():
         if len(ids) > 1:
             for pid in ids:
-                others = [P[o]["name"] for o in ids if o != pid]
+                others = [P[o] for o in ids if o != pid]
                 issue(pid, "error", "possible-duplicate",
-                      f"Same exact death date ({P[pid]['death']['date']}) as {', '.join(others)} — likely the same person entered twice.")
+                      f"Same exact death date ({P[pid]['death']['date']}) as {', '.join(x['name'] for x in others)} — likely the same person entered twice.",
+                      death=issue_date(P[pid]["death"]), others=[issue_name(x) for x in others])
     seen = defaultdict(list)
     for pid, p in P.items():
-        key = (p["given"].split(" ")[0].lower(), p["surname"].lower(), p["birth"]["year"] if p["birth"] else None)
+        key = (p["given"].split(" ")[0].lower(), p["surname"].lower(), recorded_year((p["birth"] or {}).get("dateParts")))
         if key[0] and key[1] and key[2]:
             seen[key].append(pid)
     for k, ids in seen.items():
         if len(ids) > 1:
             for pid in ids:
+                other_ids = ", ".join(o for o in ids if o != pid)
                 issue(pid, "warn", "possible-duplicate",
                       f"Another person with the same name and birth year ({k[2]}) exists: "
-                      + ", ".join(o for o in ids if o != pid))
+                      + other_ids, year=k[2], others=other_ids)
 
     for rule in research.get("place_rules", []):
         rx = re.compile(rule["pattern"], re.I)
         for pid, p in P.items():
             for e in p["events"]:
-                y = (e.get("pdate") or {}).get("year")
-                if e.get("place") and rx.search(e["place"]) and (y is None or y < rule.get("before", 9999)):
+                if not e.get("place") or not rx.search(e["place"]):
+                    continue
+                pd = e.get("pdate")
+                if not rule.get("before") or not (pd or {}).get("year") or date_bounds(date_parts(pd), include_estimates=True)[1] < rule["before"] * 10000 + 101:
                     issue(pid, "warn", "anachronistic-place", rule["message"])
 
     # ---------- places ----------
@@ -467,8 +594,14 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
     def gendered(sex, m, f, n):
         return m if sex == "M" else f if sex == "F" else n
 
+    kinship = {}
+
+    def kin_sex(p):
+        return p["sex"] if p["sex"] in ("M", "F") else ""
+
     def blood_relation(pid):
         if pid == home:
+            kinship[pid] = {"up": 0, "down": 0, "sex": ""}
             return "Self"
         anc = ancestors(pid)
         common = [(home_anc[a] + anc[a], a) for a in anc if a in home_anc]
@@ -476,7 +609,8 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
             return None
         _, ca = min(common)
         up, down = home_anc[ca], anc[ca]  # generations from home to CA, from person to CA
-        sex = P[pid]["sex"]
+        sex = kin_sex(P[pid])
+        kinship[pid] = {"up": up, "down": down, "sex": sex}
         if down == 0:  # direct ancestor
             base = gendered(sex, "father", "mother", "parent")
             if up == 1:
@@ -523,11 +657,11 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         for fs in p["fams"]:
             f = F[fs]
             sp = f["wife"] if f["husband"] == pid else f["husband"]
-            if sp and sp in rel and rel[sp] != "Self":
-                rel[pid] = gendered(p["sex"], "husband", "wife", "spouse") + " of " + rel[sp]
-                break
-            if sp and rel.get(sp) == "Self":
+            if sp and sp in rel:
+                kinship[pid] = {**kinship[sp], "spouses": [*kinship[sp].get("spouses", []), kin_sex(p)]}
                 rel[pid] = gendered(p["sex"], "husband", "wife", "spouse")
+                if sp != home:
+                    rel[pid] += " of " + rel[sp]
                 break
     # anyone still unlabelled: describe via the nearest labelled relative (BFS through the family graph)
     def fam_neighbours(pid):
@@ -558,6 +692,7 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 break
     for pid, p in P.items():
         p["relation"] = rel.get(pid)
+        p["kinship"] = kinship.get(pid)
         if pid in via:
             p["relationVia"] = via[pid]
 
@@ -606,16 +741,13 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 P[a].setdefault("duplicateOf", []).extend([b for b in d["ids"] if b != a])
 
     # strip noise before shipping
-    for p in P.values():
-        for e in p["events"]:
-            e["dateDisplay"] = fmt_date(e.get("pdate")) if e.get("pdate") else ""
-            e["sort"] = (e.get("pdate") or {}).get("sort")
-            e.pop("pdate", None)
-    for f in F.values():
-        for e in f["events"]:
-            e["dateDisplay"] = fmt_date(e.get("pdate")) if e.get("pdate") else ""
-            e["sort"] = (e.get("pdate") or {}).get("sort")
-            e.pop("pdate", None)
+    for collection in (P, F):
+        for record in collection.values():
+            for e in record["events"]:
+                pd = e.pop("pdate", None)
+                e["dateDisplay"] = fmt_date(pd)
+                e["dateParts"] = date_parts(pd)
+                e["sort"] = (pd or {}).get("sort")
 
     bundle = {
         "generated": date.today().isoformat(),

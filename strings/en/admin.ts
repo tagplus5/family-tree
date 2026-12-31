@@ -1,5 +1,8 @@
 // User-facing text: admin. See strings/index.ts for the conventions.
-import { plural } from "../format.ts";
+import { count, plural } from "../format.ts";
+
+/** A record name on its own or a localized count in an audit summary or filter. */
+const record = (one: string, other: string) => (n?: number) => n === undefined ? one : count("en", n, one, other);
 
 export const admin = {
   // The admin page's frame (web/src/pages/admin/Admin.tsx): its title, tabs and the intro under each tab.
@@ -42,6 +45,7 @@ export const admin = {
       heading: "People and access",
       columns: { who: "Who", tree: "Tree", role: "Role", view: "View" },
       owner: "owner",
+      roles: { owner: "Owner", member: "Member", editor: "Editor", agent: "Agent" } as Record<string, string>,
       is: "is ",
       remove: "Remove",
       seesEverything: "sees everything",
@@ -66,6 +70,7 @@ export const admin = {
       none: "No views yet; everyone sees their tree in full.",
       id: "id (e.g. cousins)",
       name: "Name",
+      livingLabel: "Living people",
       living: { full: "Living: full", "names-only": "Living: names only", anonymous: "Living: “Living Surname”", hidden: "Living: hidden" },
       branches: "Branches (comma-separated; empty = all)",
       maxGenerations: "Max generations",
@@ -83,9 +88,12 @@ export const admin = {
       notSafe: "Not safe to move",
       ready: "Ready to move",
       moved: "Moved",
+      relationships: {
+        Couple: record("couple", "couples"), ParentChild: record("parent–child link", "parent–child links"), FamilyGroup: record("family group", "family groups"),
+      } as Record<string, (n: number) => string>,
       /** After "Ready to move: ". `types` is the list of relationship counts by type. */
       report: (persons: number, families: number, relationships: number, types: string, sources: number) =>
-        `${persons} people, ${families} families → ${relationships} relationships (${types}), ${sources} sources and media.`,
+        `${count("en", persons, "person", "people")}, ${count("en", families, "family", "families")} → ${count("en", relationships, "relationship", "relationships")}${types ? ` (${types})` : ""}, ${count("en", sources, "source or media item", "sources and media items")}.`,
       mismatched: (ids: string) => ` These wouldn't convert back exactly: ${ids}`,
     },
     trees: {
@@ -179,14 +187,15 @@ export const admin = {
       edit: "Edit", revert: "Undo", import: "Import", "storage-upgrade": "Storage move", resolve: "Finding resolved", resolved: "Finding resolved",
       dismissed: "Finding dismissed", reopen: "Finding reopened", create: "Created", update: "Updated", put: "Set", delete: "Removed", set: "Status set",
       revise: "Story revised", approve: "Approved", reject: "Rejected", withdraw: "Withdrawn",
+      "set-locale": "Language set", "link-person": "Profile link changed", enable: "Enabled", disable: "Disabled", call: "Tool call",
+      "credential-set": "Credential set", "credential-replace": "Credential replaced", "credential-remove": "Credential removed",
     } as Record<string, string>,
-    /** Record types: [one, more]. */
     types: {
-      person: ["person", "people"], family: ["family", "families"], source: ["source", "sources"], config: ["setting", "settings"], media: ["photo", "photos"],
-      todo: ["to-do", "to-dos"], finding: ["finding", "findings"], proposal: ["suggestion", "suggestions"], story: ["story", "stories"],
-      status: ["status", "statuses"], grant: ["grant", "grants"], view: ["view", "views"], tree: ["tree", "trees"], member: ["member", "members"],
-      comment: ["comment", "comments"],
-    } as Record<string, [string, string]>,
+      person: record("person", "people"), family: record("family", "families"), source: record("source", "sources"), config: record("setting", "settings"), media: record("photo", "photos"),
+      todo: record("to-do", "to-dos"), finding: record("finding", "findings"), proposal: record("suggestion", "suggestions"), story: record("story", "stories"),
+      status: record("status", "statuses"), grant: record("grant", "grants"), view: record("view", "views"), tree: record("tree", "trees"), member: record("member", "members"),
+      comment: record("comment", "comments"), place: record("place", "places"), research_site: record("research site", "research sites"), mcp: record("MCP tool", "MCP tools"),
+    } as Record<string, (n?: number) => string>,
     filters: {
       who: "Who",
       anyone: "Anyone",
@@ -222,7 +231,7 @@ export const admin = {
       suggestionBy: (kind: string, author: string, status: string) => ` (${kind}) by ${author}, ${status}`,
       reviewedBy: (who: string) => ` by ${who}`,
       run: "Run",
-      runKind: "research",
+      runKind: { research: "research", quality: "data quality review", story: "story", library: "story library review", relatives: "relative search" } as Record<string, string>,
       runBy: (kind: string, by: string, instructions: string, status: string) =>
         `${kind} run started by ${by}${instructions ? `: ${instructions}` : ""} (${status})`,
       confirmUndo: "Undo this change? The records go back to how they were before it; the undo is itself logged.",
@@ -249,7 +258,7 @@ export const admin = {
       suggest: "Suggest a source",
       submitAdd: "Add source",
       submitSuggest: "Send suggestion",
-      count: (shown: number, total: number) => (shown === total ? `${total} sources` : `${shown} of ${total} sources`),
+      count: (shown: number, total: number) => `${shown === total ? "" : `${shown.toLocaleString("en")} of `}${count("en", total, "source", "sources")}`,
       columns: { title: "Title", type: "Kind", repository: "Repository", cites: "Citations" },
       notCited: "not cited",
       noMatch: "No sources match.",

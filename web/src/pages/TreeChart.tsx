@@ -7,15 +7,14 @@
 //   outline  a numbered list: Ahnentafel for ancestors, d'Aboville for descendants
 import { createContext, useContext, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { branchColor, isUnknown, useTitle, years } from "../lib";
-import { byBirth, homeFirst, spousesOf } from "../tree";
+import { useLabels, useStrings } from "../i18n";
+import { branchColor, isUnknown, useTitle } from "../lib";
+import { byBirth, spousesOf } from "../tree";
 import { edgePath, familyLayout, FH, FW, rels } from "../familyLayout";
-import { ancestorFan, descendantFan } from "./browse/FanChart";
+import { ancestorFan, descendantFan, useFanTitle } from "./browse/FanChart";
 import { useBrowse, type BTree } from "./browse/shared";
 import { TreeProfile } from "./browse/TreeProfile";
-import { S } from "../../../strings/index.ts";
 
-const T = S.browse.tree;
 const SelectedPerson = createContext<string | null>(null);
 
 function TreeNode({ id, name, ...props }: ComponentProps<"g"> & { id: string; name: string }) {
@@ -44,23 +43,23 @@ function saveView(v: View) { try { localStorage.setItem("treeView", v); } catch 
 /** Generations shown when a view or mode is first picked. Family counts the focus row plus this many up and down. */
 const defaultGens = (view: View, mode: "anc" | "desc") => (view === "family" ? 3 : mode === "anc" ? 5 : 4);
 
-interface Node { id: string | null; g: number; x: number; y: number; h?: number; unknown?: boolean; label?: string; spouses?: string[] }
+interface Node { id: string | null; g: number; x: number; y: number; h?: number; unknown?: "unknownFather" | "unknownMother"; spouses?: string[] }
 
 function chartLayout(D: BTree, root: string, mode: "anc" | "desc", gens: number) {
   const P = D.people, F = D.families;
   const nodes: Node[] = [], links: [Node, Node][] = [];
   let next = 0;
   if (mode === "anc") {
-    const place = (pid: string | null, g: number, slotName?: string): Node => {
-      const n: Node = { id: pid, g, x: g * (BW + HG), y: 0, unknown: !pid, label: slotName };
+    const place = (pid: string | null, g: number, unknown?: Node["unknown"]): Node => {
+      const n: Node = { id: pid, g, x: g * (BW + HG), y: 0, unknown };
       nodes.push(n);
       let fa: string | null = null, mo: string | null = null, hasFam = false;
       const fid = pid && P[pid].famc[0];
       if (fid && F[fid] && g < gens - 1) { fa = F[fid].husband || null; mo = F[fid].wife || null; hasFam = true; }
       const kids: Node[] = [];
       if (hasFam) {
-        kids.push(fa ? place(fa, g + 1) : place(null, g + 1, T.unknownFather));
-        kids.push(mo ? place(mo, g + 1) : place(null, g + 1, T.unknownMother));
+        kids.push(place(fa, g + 1, fa ? undefined : "unknownFather"));
+        kids.push(place(mo, g + 1, mo ? undefined : "unknownMother"));
       }
       if (kids.length) n.y = (kids[0].y + kids[1].y) / 2;
       else { n.y = next * (BH + VG); next++; }
@@ -91,12 +90,13 @@ function chartLayout(D: BTree, root: string, mode: "anc" | "desc", gens: number)
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /** Pan (drag), zoom (wheel, pinch, buttons), fit on load and resize; a click on anything with data-id calls onPick. */
-function usePanZoom(bbox: { w: number; h: number }, onPick: PickPerson, active: boolean) {
+function usePanZoom(bbox: { w: number; h: number }, onPick: PickPerson, active: boolean, viewKey: string) {
   const canvasRef = useRef<HTMLDivElement>(null), gRef = useRef<SVGGElement>(null), zoomRef = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
   const ctl = useRef<{ fit(): void; zoom(f: number): void } | null>(null);
   const pick = useRef(onPick);
   pick.current = onPick;
+  // A translation redraws labels and creates a fresh bbox object without changing the layout.
   useEffect(() => {
     if (!active) return;
     const canvas = canvasRef.current!, g = gRef.current!, zoomEl = zoomRef.current!;
@@ -189,12 +189,14 @@ function usePanZoom(bbox: { w: number; h: number }, onPick: PickPerson, active: 
       canvas.classList.remove("dragging");
       ctl.current = null;
     };
-  }, [bbox, active]);
+  }, [bbox.w, bbox.h, active, viewKey]);
   return { canvasRef, gRef, zoomRef, legendRef, ctl };
 }
 
 /** Chart view: the original boxes-and-lines pedigree or descendant chart. */
 function ChartView({ D, L, root, branches }: { D: BTree; L: ReturnType<typeof chartLayout>; root: string; branches: any }) {
+  const S = useStrings(), T = S.browse.tree;
+  const { years } = useLabels();
   const P = D.people;
   const { nodes, links } = L;
   return <>
@@ -206,21 +208,22 @@ function ChartView({ D, L, root, branches }: { D: BTree; L: ReturnType<typeof ch
       const h = n.h || BH;
       if (n.unknown) return (
         <g key={i} className="node unknown" transform={`translate(${n.x},${n.y})`}>
-          <rect className="box" width={BW} height={h} rx="9" /><text className="nm" x="14" y={h / 2 + 4}>{n.label}</text>
+          <rect className="box" width={BW} height={h} rx="9" /><text className="nm" x="14" y={h / 2 + 4}>{T[n.unknown]}</text>
         </g>
       );
       const q = P[n.id!];
+      const dates = years(q) || S.browse.datesUnknown;
       const sp = n.spouses || [];
       const place = q.birth && q.birth.place ? ` · ${q.birth.place.split(",")[0].slice(0, 18)}` : "";
       return (
         <g key={i} transform={`translate(${n.x},${n.y})`}>
         <TreeNode className={`node${n.id === root ? " root" : ""}`} id={n.id!} name={q.name}>
-          <title>{`${q.name} (${years(q)})${q.relation ? " — " + q.relation : ""}`}</title>
+          <title>{`${q.name} (${dates})${q.relation ? " — " + q.relation : ""}`}</title>
           <rect className="box" width={BW} height={h} rx="9" />
           <rect width="5" height={h - 12} x="0" y="6" rx="2" style={{ fill: branchColor(q.branch, branches) }} />
           <circle cx={BW - 12} cy="12" r="4" style={{ fill: ST_COLOR[q.status || ""] }} />
           <text className="nm" x="14" y="22">{clip(q.name, 26)}</text>
-          <text className="yr" x="14" y="39">{(years(q) || S.browse.datesUnknown) + place}</text>
+          <text className="yr" x="14" y="39">{clip(dates + place, 30)}</text>
           {sp.length > 2 && <text className="yr" x={BW - 30} y="70">+{sp.length - 2}</text>}
         </TreeNode>
         {sp.slice(0, 2).map((s, j) => (
@@ -237,6 +240,7 @@ function ChartView({ D, L, root, branches }: { D: BTree; L: ReturnType<typeof ch
 
 /** Family view: the person page's family graph, drawn in the pan/zoom canvas. */
 function FamilyView({ D, L, root }: { D: BTree; L: ReturnType<typeof familyLayout>; root: string }) {
+  const { years } = useLabels();
   const P = D.people;
   return <g className="family-graph">
     {L.edges.map((e) => <path key={`${e.kind}-${e.a}-${e.b}`} className={`g-edge g-${e.kind}`} d={edgePath(L.pos.get(e.a)!, L.pos.get(e.b)!, e.kind)} />)}
@@ -264,6 +268,8 @@ function OutlineName({ id, children, onPick }: { id: string; children: ReactNode
 
 /** One person's line in the outline. */
 function OutlineRow({ D, id, num, branches, onPick, extra }: { D: BTree; id: string; num: string; branches: any; onPick: PickPerson; extra?: ReactNode }) {
+  const S = useStrings();
+  const { years, STATUS_LABEL } = useLabels();
   const p = D.people[id];
   const place = p.birth && p.birth.place ? p.birth.place.split(",")[0] : "";
   const selected = useContext(SelectedPerson);
@@ -273,7 +279,7 @@ function OutlineRow({ D, id, num, branches, onPick, extra }: { D: BTree; id: str
       <span className="ol-main">
         <OutlineName id={id} onPick={onPick}>{p.name}</OutlineName>
         <span className="muted small"> {[years(p) || S.browse.datesUnknown, place].filter(Boolean).join(" · ")}</span>
-        {p.status && p.status !== "unverified" && <span className="ol-dot" style={{ background: ST_COLOR[p.status] }} title={S.common.status[p.status as keyof typeof S.common.status] || p.status} />}
+        {p.status && p.status !== "unverified" && <span className="ol-dot" style={{ background: ST_COLOR[p.status] }} title={STATUS_LABEL[p.status] || p.status} />}
         {extra}
       </span>
     </div>
@@ -282,6 +288,7 @@ function OutlineRow({ D, id, num, branches, onPick, extra }: { D: BTree; id: str
 
 /** Outline view: ancestors by generation with Ahnentafel numbers, or descendants nested with d'Aboville numbers. */
 function OutlineView({ D, root, mode, gens, branches, onPick }: { D: BTree; root: string; mode: "anc" | "desc"; gens: number; branches: any; onPick: PickPerson }) {
+  const T = useStrings().browse.tree;
   const P = D.people, F = D.families;
   if (mode === "anc") {
     const byGen: { n: number; id: string }[][] = [[{ n: 1, id: root }]];
@@ -332,6 +339,9 @@ function OutlineView({ D, root, mode, gens, branches, onPick }: { D: BTree; root
 }
 
 export function TreeChart() {
+  const T = useStrings().browse.tree;
+  const { homeFirst, years } = useLabels();
+  const fanTitle = useFanTitle();
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -386,7 +396,7 @@ export function TreeChart() {
     }
     if (view === "fan") {
       const wrap = (who: string, key: string, shape: ReactNode) => <TreeNode key={key} className="fan-cell" id={who} name={P[who].name}>{shape}</TreeNode>;
-      const fan = (mode === "anc" ? ancestorFan : descendantFan)(D, branches, root, Math.min(gens, 7), wrap);
+      const fan = (mode === "anc" ? ancestorFan : descendantFan)(D, branches, root, Math.min(gens, 7), wrap, fanTitle);
       return { bbox: { w: fan.width, h: fan.height }, content: <g className="fan-tree">{fan.content}</g> };
     }
     if (view === "chart") {
@@ -394,9 +404,8 @@ export function TreeChart() {
       return { bbox: L.bbox, content: <ChartView D={D} L={L} root={root} branches={branches} /> };
     }
     return null;
-  }, [view, D, R, root, mode, gens, branches, P]);
-  const bbox = useMemo(() => drawn ? drawn.bbox : { w: 1, h: 1 }, [drawn]);
-  const { canvasRef, gRef, zoomRef, legendRef, ctl } = usePanZoom(bbox, pick, !!drawn);
+  }, [view, D, R, root, mode, gens, branches, P, fanTitle]);
+  const { canvasRef, gRef, zoomRef, legendRef, ctl } = usePanZoom(drawn?.bbox ?? { w: 1, h: 1 }, pick, !!drawn, `${root}:${view}:${mode}:${gens}`);
   const changeView = (v: View, m: string, g: number) => navigate(href(root, v, m, g)
     + (selected ? `&person=${encodeURIComponent(selected)}` : ""));
 

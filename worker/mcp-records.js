@@ -1,9 +1,9 @@
 // Turn scoped tool results into site links and concise previews without looking up unshared records.
 import { documentType } from "./documents.ts";
 import { unlinkStory } from "./story-links.ts";
-import { S } from "../strings/index.ts";
+import { api } from "../strings/en/api.ts";
 
-const L = S.api.mcp.cards;
+const L = api.mcp.cards;
 const enc = encodeURIComponent;
 const idOf = (person) => typeof person === "object" ? person?.id : person;
 const line = (...parts) => parts.filter(Boolean).join(" · ");

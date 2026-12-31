@@ -1,7 +1,7 @@
 // Search across names (with variants), facts, citations, stories, findings, to-dos and sources. Fictional data only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildIndex, dmSoundex, distance, fold, search, terms } from "../worker/textsearch.ts";
+import { buildIndex, dmSoundex, distance, fold, search, searchText, sourceRange, terms } from "../worker/textsearch.ts";
 
 test("Daitch–Mokotoff codes match the published values, including names with two codes", () => {
   const want = { AUERBACH: ["097400", "097500"], LIPSHITZ: ["874400"], LEWINSKY: ["876450"], LEVINSKI: ["876450"],
@@ -16,6 +16,23 @@ test("folding, distance and terms", () => {
   assert.equal(distance("hartley", "hartly"), 1);
   assert.equal(distance("abcdef", "badcfe", 2), 3);
   assert.deepEqual(terms(`mill "Leeds Road" 1931`), ["mill", "leeds road", "1931"]);
+});
+
+test("search uses Unicode word boundaries and finds localized event labels as well as the raw date", () => {
+  const tree = { people: {
+    I1: { id: "I1", name: "Єва Новак", events: [{ type: "Birth", date: "3 APR 1900", dateDisplay: "3 квітня 1900", place: "Північ" }], notes: ["Другая запись"] },
+  } };
+  const labels = { Birth: "Народження" };
+  const ix = buildIndex(tree, labels);
+  const hits = (q) => search(ix, q, { variants: false });
+  assert.equal(hits("ЄВа новак").length, 1);
+  assert.equal(hits("другая зап").length, 1);
+  assert.equal(hits("овак").length, 0);
+  assert.equal(hits("другая пропуск").length, 0);
+  assert.equal(hits("народ квіт")[0].matches[0].snippet, "Народження · 3 квітня 1900 · Північ");
+  assert.equal(hits("Birth APR").length, 1);
+  assert.equal(search(buildIndex(tree), "Народження").length, 0);
+  assert.equal(search(buildIndex(tree, { Birth: "Nacimiento" }), "nacim")[0].matches[0].field, "fact");
 });
 
 const tree = {
@@ -38,6 +55,27 @@ const tree = {
 };
 const ix = buildIndex(tree);
 const ids = (q, o) => search(ix, q, o).map((h) => `${h.kind}:${h.id}`);
+
+test("search treats punctuation consistently in names, phrases and event descriptions", () => {
+  const name = "Мар’яна Соловей-Петренко";
+  const ix = buildIndex({ people: { I1: { id: "I1", name, notes: ["Від’їзд. Жан-Поль. Бар-мицва."] } } });
+  for (const q of [name, "Мар'яна", "Соловей-Петренко", "Від’їзд", '"Жан Поль"', "Бар-мицва"]) {
+    const hits = search(ix, q, { variants: false });
+    assert.equal(hits.length, 1, q);
+    assert.equal(hits[0].title, name);
+    assert.equal(hits[0].matches[0].how, "exact");
+  }
+  assert.equal(search(ix, "ловей", { variants: false }).length, 0);
+});
+
+test("a match maps back to its original spelling across mixed scripts and combining marks", () => {
+  for (const prefix of ["Straße · ", "Січень 1️⃣ ", "ليلىٰ ", "Cafe\u0301 — ", "Œuvre. ", "Straße… Cafe\u0301 ".repeat(1200)]) {
+    const text = prefix + "Жан-Поль";
+    const term = searchText("Жан-Поль");
+    const start = searchText(text).indexOf(term);
+    assert.equal(text.slice(...sourceRange(text, start, term.length)), "Жан-Поль", prefix);
+  }
+});
 
 test("names: accents ignored, alternate names, sound-alikes and close spellings, each labelled", () => {
   assert.deepEqual(ids("novak", { kinds: ["person"] }).sort(), ["person:I2", "person:I3"]);

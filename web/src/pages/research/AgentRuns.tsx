@@ -4,32 +4,34 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams, Link } from "react-router";
 import { useData } from "../../data";
+import { useStrings } from "../../i18n";
 import { isUnknown, PersonLink } from "../../lib";
 import { useWho } from "../../ui";
 import { pickId } from "./Todos";
-import { S } from "../../../../strings/index.ts";
+import { formatDate } from "../../../../strings/format.ts";
 
-const A = S.research.agentRuns, QR = A.quality, LR = A.library, RR = A.relatives;
-const RUN_TXT: Record<string, string> = A.runStatus;
-const VERDICT_TXT: Record<string, string> = QR.verdict;
-const DQ_STATUS: Record<string, string> = QR.status;
 const model = (m: string) => String(m || "").replace(/^@cf\/[^/]+\//, "");
 
 function Ref({ x }: { x: string }) {
+  const R = useStrings().research, A = R.agentRuns;
+  const labels: Record<string, string> = R.review.issueLabels;
   const [t, n] = x.split(":");
-  return t === "todo" ? <Link to="/research/todo">{A.ref.todo(n)}</Link> : t === "check" ? <>{A.ref.check(n.replace(/-/g, " "))}</> : <Link to="/research/findings">{A.ref.finding(n)}</Link>;
+  return t === "todo" ? <Link to="/research/todo">{A.ref.todo(n)}</Link> : t === "check" ? <>{A.ref.check(labels[n] || n.replace(/-/g, " "))}</> : <Link to="/research/findings">{A.ref.finding(n)}</Link>;
 }
 
 /** A data quality review's decisions, and "Apply" for a finished dry run that hasn't been applied. */
 function QualityReport({ r, onApply }: { r: any; onApply: (id: string, b: HTMLButtonElement) => void }) {
+  const S = useStrings(), A = S.research.agentRuns, QR = A.quality;
+  const VERDICT_TXT: Record<string, string> = QR.verdict, DQ_STATUS: Record<string, string> = QR.status;
   const { D } = useData();
   const who = useWho();
   const rep: any[] = r.report || [], o = r.options || {};
+  const reference = (ref: string) => ref.replace(/^(todo|finding):(\d+)$/, (_, type, id) => type === "todo" ? A.ref.todo(id) : A.ref.finding(id));
   const counts = rep.reduce((a: Record<string, number>, d) => ((a[d.verdict] = (a[d.verdict] || 0) + 1), a), {});
   const waiting = o.dry_run && !o.applied_at && r.status === "succeeded" && rep.some((d) => d.status === "would");
   return (
     <>
-      <p className="small">{o.dry_run && <><b>{QR.dryRun}</b>{o.applied_at ? QR.appliedBy(who(o.applied_by), o.applied_at.slice(0, 16).replace("T", " ")) : ""} · </>}{QR.reviewed(rep.length, o.count || "?", Object.entries(counts).map(([k, n]) => `${n} ${(VERDICT_TXT[k] || k).toLowerCase()}`))}</p>
+      <p className="small">{o.dry_run && <><b>{QR.dryRun}</b>{o.applied_at ? QR.appliedBy(who(o.applied_by), formatDate(S.locale, o.applied_at, true)) : ""} · </>}{QR.reviewed(rep.length, o.count || "?", Object.entries(counts).map(([k, n]) => `${VERDICT_TXT[k] || k}: ${n}`))}</p>
       {r.summary && <p className="small">{r.summary}</p>}
       {rep.length > 0 && (
         <details open={waiting || undefined}><summary className="small">{QR.decisions}</summary><div className="table-wrap"><table className="data small"><thead><tr><th>{QR.head.item}</th><th>{QR.head.verdict}</th><th>{QR.head.action}</th><th>{QR.head.why}</th></tr></thead><tbody>
@@ -37,7 +39,7 @@ function QualityReport({ r, onApply }: { r: any; onApply: (id: string, b: HTMLBu
             <tr key={i}>
               <td><Ref x={d.item} />{d.person && D.people[d.person] && <><br /><PersonLink id={d.person} /></>}</td><td>{VERDICT_TXT[d.verdict] || d.verdict}</td>
               <td>{d.detail || ""}<br /><span className="muted">{DQ_STATUS[d.status] || d.status}{d.proposal && <> · <Link to="/research/queue">{A.suggestion(d.proposal)}</Link></>}</span></td>
-              <td>{d.note}{(d.evidence || []).length > 0 && <><br /><span className="muted">{d.evidence.join("; ")}</span></>}{d.duplicate_of && <><br /><span className="muted">{QR.sameAs(d.duplicate_of)}</span></>}</td>
+              <td>{d.note}{(d.evidence || []).length > 0 && <><br /><span className="muted">{d.evidence.join("; ")}</span></>}{d.duplicate_of && <><br /><span className="muted">{QR.sameAs(reference(d.duplicate_of))}</span></>}</td>
             </tr>
           ))}
         </tbody></table></div></details>
@@ -47,10 +49,9 @@ function QualityReport({ r, onApply }: { r: any; onApply: (id: string, b: HTMLBu
   );
 }
 
-const LIB_VERDICT: Record<string, string> = LR.verdict;
-const FLAG_TXT: Record<string, string> = LR.flag;
-
 function Flag({ f }: { f: any }) {
+  const LR = useStrings().research.agentRuns.library;
+  const FLAG_TXT: Record<string, string> = LR.flag;
   const { D } = useData();
   const pl = (id: string) => (D.people[id] ? <PersonLink id={id} /> : id);
   return <><b>{FLAG_TXT[f.kind] || f.kind}</b>{f.text ? LR.flagText(f.text) : ""}{f.tree_says ? LR.flagRecords(f.tree_says) : ""}{f.person ? <> · {pl(f.person)}{f.into ? <> → {pl(f.into)}</> : ""}</> : null}</>;
@@ -63,6 +64,9 @@ function RunLink({ id, children }: { id: string; children: ReactNode }) {
 
 /** A story library review: what it checked and flagged, the candidates, and the story runs it started. */
 function LibraryReport({ r, runs }: { r: any; runs: any[] }) {
+  const A = useStrings().research.agentRuns, LR = A.library;
+  const RUN_TXT: Record<string, string> = A.runStatus, LIB_VERDICT: Record<string, string> = LR.verdict;
+  const length: Record<string, string> = LR.length;
   const { D } = useData();
   const rep = r.report || {}, o = r.options || {};
   const checked: any[] = rep.checked || [], children: any[] = rep.children || [], planned: any[] = o.stories || [];
@@ -99,7 +103,7 @@ function LibraryReport({ r, runs }: { r: any; runs: any[] }) {
         <div className="small"><b>{LR.storyRuns}</b><ul className="small">
           {children.map((ch) => {
             const k = byId[ch.run];
-            return <li key={ch.run} data-child-run={ch.run}><RunLink id={ch.run}>{ch.run}</RunLink> · {ch.people.map((id: string, i: number) => <span key={id}>{i > 0 && ", "}{D.people[id] ? <PersonLink id={id} /> : id}</span>)} · {ch.length}{k ? <> · {RUN_TXT[k.status] || k.status}{k.proposals.length > 0 && <> · <Link to="/research/queue">{A.suggestion(k.proposals[0])}</Link></>}</> : ""}<br /><span className="muted">{ch.brief}</span></li>;
+            return <li key={ch.run} data-child-run={ch.run}><RunLink id={ch.run}>{ch.run}</RunLink> · {ch.people.map((id: string, i: number) => <span key={id}>{i > 0 && ", "}{D.people[id] ? <PersonLink id={id} /> : id}</span>)} · {length[ch.length] || ch.length}{k ? <> · {RUN_TXT[k.status] || k.status}{k.proposals.length > 0 && <> · <Link to="/research/queue">{A.suggestion(k.proposals[0])}</Link></>}</> : ""}<br /><span className="muted">{ch.brief}</span></li>;
           })}
         </ul></div>
       )}
@@ -107,12 +111,11 @@ function LibraryReport({ r, runs }: { r: any; runs: any[] }) {
   );
 }
 
-const REL_TXT: Record<string, string> = RR.relation;
-const LOOK_TXT: Record<string, string> = RR.looking;
-
 /** Sherlock's report: the relatives it suggests (each its own suggestion), those noted as possibly living, and those
  *  it found already in the tree. */
 function RelativesReport({ r }: { r: any }) {
+  const S = useStrings(), A = S.research.agentRuns, RR = A.relatives;
+  const REL_TXT: Record<string, string> = RR.relation, LOOK_TXT: Record<string, string> = RR.looking;
   const { D } = useData();
   const rep = r.report || {}, o = r.options || {};
   const pl = (id: string) => (D.people[id] ? <PersonLink id={id} /> : id);
@@ -122,10 +125,10 @@ function RelativesReport({ r }: { r: any }) {
       <p className="small">{RR.lookingFor(o.looking_for === "named" ? o.named : LOOK_TXT[o.looking_for] || RR.looking.any)} · {o.depth === 2 ? RR.twoGenerations : RR.oneGeneration}{o.hints ? RR.hints(o.hints) : ""}</p>
       {r.summary && <p className="small">{r.summary}</p>}
       {r.status === "succeeded" && <>
-        <p className="small"><b>{(rep.candidates || []).length}</b>{RR.counts((rep.living || []).length, (rep.already_in_tree || []).length, rep.searches || 0)}{rep.research ? <> {RR.loggedIn} <Link to="/research/queue">{A.suggestion(rep.research)}</Link></> : ""}</p>
+        <p className="small">{RR.suggested} <b>{(rep.candidates || []).length}</b>{RR.counts((rep.living || []).length, (rep.already_in_tree || []).length, rep.searches || 0)}{rep.research ? <> {RR.loggedIn} <Link to="/research/queue">{A.suggestion(rep.research)}</Link></> : ""}</p>
         {(rep.candidates || []).length > 0 && <div className="table-wrap"><table className="data stack small"><thead><tr><th>{RR.head.relative}</th><th>{RR.head.of}</th><th>{RR.head.confidence}</th><th>{RR.head.suggestion}</th></tr></thead><tbody>
           {rep.candidates.map((c: any, i: number) => (
-            <tr key={i}><td><b>{c.name}</b>, {REL_TXT[c.relation] || c.relation}{life(c) && <><br /><span className="muted">{life(c)}</span></>}</td><td>{pl(c.of)}</td><td>{c.confidence}</td><td><Link to="/research/queue">#{c.proposal}</Link></td></tr>
+            <tr key={i}><td><b>{c.name}</b>, {REL_TXT[c.relation] || c.relation}{life(c) && <><br /><span className="muted">{life(c)}</span></>}</td><td>{pl(c.of)}</td><td>{S.common.confidence[c.confidence] || c.confidence}</td><td><Link to="/research/queue">#{c.proposal}</Link></td></tr>
           ))}
         </tbody></table></div>}
         {(rep.living || []).length > 0 && <p className="small muted">{RR.living(rep.living.length)}{rep.living.map((x: any, i: number) => <span key={i}>{i > 0 && "; "}{RR.livingItem(REL_TXT[x.relation] || x.relation)}{pl(x.of)}</span>)}.</p>}
@@ -135,9 +138,10 @@ function RelativesReport({ r }: { r: any }) {
   );
 }
 
-const KIND_TXT: Record<string, string> = A.kind;
-
 export function AgentRuns() {
+  const S = useStrings(), A = S.research.agentRuns;
+  const KIND_TXT: Record<string, string> = A.kind, RUN_TXT: Record<string, string> = A.runStatus;
+  const usd = new Intl.NumberFormat(S.locale, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" });
   const { D, api, people, tree } = useData();
   const target = useSearchParams()[0].get("section");
   const who = useWho();
@@ -229,19 +233,19 @@ export function AgentRuns() {
         {state.error ? <div className="empty">{state.error}</div> : !d ? <p className="muted">{A.loading}</p> : <>
           <p className="small muted">{A.today({
             runs: d.today ? d.today.runs : 0, runsPerDay: d.limits.runs_per_day,
-            usd: (d.today ? d.today.usd : 0).toFixed(2), usdPerDay: (+d.limits.usd_per_day).toFixed(2), usdPerRun: (+d.limits.usd_per_run).toFixed(2),
+            usd: usd.format(d.today ? d.today.usd : 0), usdPerDay: usd.format(d.limits.usd_per_day), usdPerRun: usd.format(d.limits.usd_per_run),
             searches: d.limits.searches_per_run, minutes: d.limits.minutes_per_run,
             models: { research: mdl("research"), quality: mdl("quality"), library: mdl("library"), stories: mdl("stories"), relatives: mdl("relatives") },
           })}</p>
           {d.runs.length ? d.runs.map((r: any) => (
             <section key={r.id} id={r.id} className="card" style={{ marginBottom: 12 }}>
-              <div className="eyebrow">{r.created_at.slice(0, 16).replace("T", " ")} · {who(r.started_by)} · {KIND_TXT[r.kind] || ""}{r.options && r.options.parent ? <><RunLink id={r.options.parent}>{A.startedByLibrary}</RunLink> · </> : ""}<span className={`badge st-${r.status === "succeeded" ? "verified" : r.status === "failed" ? "disputed" : "unverified"}`}>{RUN_TXT[r.status]}</span></div>
+              <div className="eyebrow">{formatDate(S.locale, r.created_at, true)} · {who(r.started_by)} · {KIND_TXT[r.kind] || ""}{r.options && r.options.parent ? <><RunLink id={r.options.parent}>{A.startedByLibrary}</RunLink> · </> : ""}<span className={`badge st-${r.status === "succeeded" ? "verified" : r.status === "failed" ? "disputed" : "unverified"}`}>{RUN_TXT[r.status] || r.status}</span></div>
               <p>{r.todo_id ? A.todo(r.todo_id) : ""}{r.person && D.people[r.person] && <> <PersonLink id={r.person} /></>}{r.instructions ? ` · ${r.instructions}` : ""}</p>
               {r.kind === "quality" && <QualityReport r={r} onApply={apply} />}
               {r.kind === "library" && <LibraryReport r={r} runs={d.runs} />}
               {r.kind === "relatives" && <RelativesReport r={r} />}
-              <p className="small muted">{A.usage(r.steps, (r.tokens.input + r.tokens.output).toLocaleString())}{r.usd ? ` · $${r.usd.toFixed(2)}` : ""}{r.model ? ` · ${model(r.model)}` : ""}
-                {r.proposals.length > 0 && <> · {A.suggestionLabel} {r.proposals.map((x: any, i: number) => <span key={x}>{i > 0 && ", "}<Link to="/research/queue">#{x}</Link></span>)}</>}{r.error ? ` · ${r.error}` : ""}</p>
+              <p className="small muted">{A.usage(r.steps, r.tokens.input + r.tokens.output)}{r.usd ? ` · ${usd.format(r.usd)}` : ""}{r.model ? ` · ${model(r.model)}` : ""}
+                {r.proposals.length > 0 && <> · {A.suggestionLabel(r.proposals.length)} {r.proposals.map((x: any, i: number) => <span key={x}>{i > 0 && ", "}<Link to="/research/queue">#{x}</Link></span>)}</>}{r.error ? ` · ${r.error}` : ""}</p>
               {r.log.length > 0 && <details><summary className="small">{A.steps(r.log.length)}</summary><ul className="small">{r.log.map((l: any, i: number) => <li key={i}>{l.text}</li>)}</ul></details>}
               {["queued", "running"].includes(r.status) && <button className="btn" data-cancel={r.id} onClick={() => cancel(r.id)}>{A.stop}</button>}
             </section>

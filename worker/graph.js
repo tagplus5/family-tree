@@ -3,21 +3,22 @@
 // inside that scope, because links to IDs that are not in `people` are dropped when the index is built.
 
 import { relationLabels } from "./derive.js";
+import { genealogy } from "../strings/en/genealogy.ts";
 
 const asMap = (x) => (Array.isArray(x) ? Object.fromEntries(x.filter(Boolean).map((v) => [v.id, v])) : x || {});
 const gendered = (sex, m, f, n) => (sex === "M" ? m : sex === "F" ? f : n);
 
 /**
- * Adjacency with typed edges. parents/children/spouses: Map id -> [ids], deduplicated, in data order.
+ * Adjacency with typed edges. Each map stores the visible neighbors in data order.
  * Links to IDs missing from `people` (cut by scoping) are ignored.
  */
 export function buildIndex(people, families) {
   const P = asMap(people), F = asMap(families);
   const ids = Object.keys(P);
-  const parents = new Map(), children = new Map(), spouses = new Map();
-  for (const id of ids) { parents.set(id, []); children.set(id, []); spouses.set(id, []); }
+  const parents = new Map(), children = new Map(), spouses = new Map(), siblings = new Map();
+  for (const id of ids) { parents.set(id, []); children.set(id, []); spouses.set(id, []); siblings.set(id, new Set()); }
   const add = (m, from, to) => {
-    if (!from || !to || from === to || !P[from] || !P[to]) return;
+    if (!from || !to || from === to || !m.has(from) || !m.has(to)) return;
     const list = m.get(from);
     if (!list.includes(to)) list.push(to);
   };
@@ -25,11 +26,17 @@ export function buildIndex(people, families) {
     if (!f) continue;
     const h = f.husband, w = f.wife;
     add(spouses, h, w); add(spouses, w, h);
+    // The family still records a sibling link when neither parent can appear in the path.
+    if (!parents.has(h) && !parents.has(w)) {
+      const kids = (f.children || []).filter((id) => siblings.has(id));
+      for (const from of kids) for (const to of kids) if (from !== to) siblings.get(from).add(to);
+      continue;
+    }
     for (const c of f.children || []) {
       for (const par of [h, w]) { add(parents, c, par); add(children, par, c); }
     }
   }
-  return { people: P, families: F, ids, parents, children, spouses };
+  return { people: P, families: F, ids, parents, children, spouses, siblings };
 }
 
 const has = (index, id) => !!id && index.parents.has(id);
@@ -38,6 +45,7 @@ function relWord(index, kind, to) {
   const sex = index.people[to]?.sex;
   if (kind === "parent") return gendered(sex, "father", "mother", "parent");
   if (kind === "child") return gendered(sex, "son", "daughter", "child");
+  if (kind === "sibling") return gendered(sex, "brother", "sister", "sibling");
   return gendered(sex, "husband", "wife", "spouse");
 }
 const KIND = { father: "parent", mother: "parent", parent: "parent", son: "child", daughter: "child", child: "child",
@@ -86,7 +94,7 @@ export function commonAncestors(index, a, b) {
  */
 export function relationshipPath(index, a, b, { maxDepth = 40 } = {}) {
   if (!has(index, a) || !has(index, b)) return { found: false };
-  if (a === b) return { found: true, steps: [], label: "Self", commonAncestors: [a] };
+  if (a === b) return { found: true, steps: [], label: genealogy.self, commonAncestors: [a] };
 
   // layered BFS with cost (length, spouse links)
   const best = new Map([[a, { d: 0, s: 0, prev: null, kind: null }]]);
@@ -95,7 +103,8 @@ export function relationshipPath(index, a, b, { maxDepth = 40 } = {}) {
     const next = [];
     for (const x of frontier) {
       const cx = best.get(x);
-      const edges = [["parent", index.parents.get(x)], ["child", index.children.get(x)], ["spouse", index.spouses.get(x)]];
+      const edges = [["parent", index.parents.get(x)], ["child", index.children.get(x)],
+        ["sibling", index.siblings.get(x)], ["spouse", index.spouses.get(x)]];
       for (const [kind, ys] of edges) for (const y of ys) {
         const s = cx.s + (kind === "spouse" ? 1 : 0);
         const cy = best.get(y);
@@ -114,11 +123,13 @@ export function relationshipPath(index, a, b, { maxDepth = 40 } = {}) {
   }
   steps.reverse();
 
-  let label = null;
-  try { label = relationLabels(index.people, index.families, a)[b]?.relation || null; } catch { label = null; }
-  if (!label) label = chain(index, steps).map((t) => t.rel).join("'s ");
+  let relation;
+  try { relation = relationLabels(index.people, index.families, a)[b]; } catch { /* use the chain instead */ }
+  const collapsed = chain(index, steps);
+  const label = relation?.relation || collapsed.map((t) => t.rel).join("'s ");
 
-  return { found: true, steps, label, commonAncestors: commonAncestors(index, a, b).map((x) => x.id) };
+  return { found: true, steps, label, kinship: relation?.kinship || null, chain: collapsed,
+    commonAncestors: commonAncestors(index, a, b).map((x) => x.id) };
 }
 
 /** Collapse parent-then-child pairs into siblings: [{from, to, rel}] with brother/sister/sibling allowed. */
@@ -145,7 +156,7 @@ export function components(index) {
     seen.add(id);
     for (let i = 0; i < comp.length; i++) {
       const x = comp[i];
-      for (const y of [...index.parents.get(x), ...index.children.get(x), ...index.spouses.get(x)]) {
+      for (const y of [...index.parents.get(x), ...index.children.get(x), ...index.siblings.get(x), ...index.spouses.get(x)]) {
         if (!seen.has(y)) { seen.add(y); comp.push(y); }
       }
     }
@@ -160,5 +171,5 @@ export function explain(path, people) {
   if (!path.steps.length) return "";
   const P = asMap(people);
   const name = (id) => P[id]?.name || id;
-  return chain(null, path.steps).map((s) => `${name(s.from)}'s ${s.rel} is ${name(s.to)}`).join("; ");
+  return (path.chain || chain(null, path.steps)).map((s) => genealogy.sentence(name(s.from), s.rel, name(s.to))).join("; ");
 }

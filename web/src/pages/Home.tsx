@@ -1,20 +1,20 @@
 // The home page: the site's hero with a fan chart of the home person's ancestors, the family lines, stories and
 // the state of the research.
 import { Link } from "react-router";
-import { branchColor, isUnknown, PersonLink, useSite, useTitle, years as yearsOf } from "../lib";
-import { homeFirst, STATUS_LABEL } from "../tree";
+import type { VitalEvent } from "../types";
+import { branchColor, isUnknown, PersonLink, useSite, useTitle } from "../lib";
 import { useBranchStyle } from "../ui";
 import { StoryCard } from "./Stories";
 import { useBrowse, type BBranch } from "./browse/shared";
 import { FanChart } from "./browse/FanChart";
-import { S } from "../../../strings/index.ts";
-
-const T = S.browse.home;
+import { useLabels, useStrings } from "../i18n";
 
 const ST_KEYS = ["verified", "partly-verified", "disputed", "unverified"] as const;
 const ST_COLOR: Record<string, string> = { verified: "var(--ok)", "partly-verified": "var(--info)", disputed: "var(--err)", unverified: "var(--line)" };
 
 export function Home() {
+  const S = useStrings(), T = S.browse.home;
+  const { homeFirst, STATUS_LABEL, shortYear, years: yearsOf } = useLabels();
   const { D, people, branches: BR } = useBrowse();
   const site = useSite();
   const bstyle = useBranchStyle();
@@ -24,7 +24,8 @@ export function Home() {
   const HOME = D.home, HOME_FIRST = homeFirst(D);
   const total = people.filter((p) => !isUnknown(p)).length;
   const anc = people.filter((p) => p.direct && !isUnknown(p) && p.id !== HOME);
-  const earliest = Math.min(...people.map((p) => (p.birth && p.birth.year) || 9999));
+  const earliest = people.reduce<VitalEvent | null>((first, { birth }) =>
+    birth?.year && (birth.dateParts?.year ?? birth.year) < (first?.dateParts?.year ?? first?.year ?? Infinity) ? birth : first, null);
   const gens = Math.max(...people.map((p) => p.generation || 0));
   const nCites = people.reduce((n, p) => n + p.events.reduce((m, e) => m + (e.citations || []).length, 0), 0);
   const st: Record<string, number> = { verified: 0, "partly-verified": 0, unverified: 0, disputed: 0 };
@@ -41,11 +42,11 @@ export function Home() {
           <h1>{site.familyName}</h1>
           {site.lede ? <p className="lede">{site.lede}</p> : null}
           <div className="stats">
-            <div className="stat"><b>{total}</b><span>{T.stats.people}</span></div>
-            <div className="stat"><b>{anc.length}</b><span>{T.stats.directAncestors}</span></div>
+            <div className="stat"><b>{total.toLocaleString(S.locale)}</b><span>{T.stats.people}</span></div>
+            <div className="stat"><b>{anc.length.toLocaleString(S.locale)}</b><span>{T.stats.directAncestors}</span></div>
             <div className="stat"><b>{gens + 1}</b><span>{T.stats.generations}</span></div>
-            <div className="stat"><b>{earliest}</b><span>{T.stats.earliestBirth}</span></div>
-            <div className="stat"><b>{nCites}</b><span>{T.stats.citations}</span></div>
+            <div className="stat"><b>{shortYear(earliest) || "—"}</b><span>{T.stats.earliestBirth}</span></div>
+            <div className="stat"><b>{nCites.toLocaleString(S.locale)}</b><span>{T.stats.citations}</span></div>
           </div>
           <div className="btn-row" style={{ marginTop: 22 }}>
             <Link className="btn primary" to="/tree">{T.explore}</Link>
@@ -91,7 +92,7 @@ export function Home() {
           <div className="progress" aria-hidden="true">
             {ST_KEYS.map((k) => <span key={k} style={{ width: `${(100 * st[k]) / total}%`, background: ST_COLOR[k] }} />)}
           </div>
-          <p className="small" style={{ marginTop: 10 }}>{ST_KEYS.map((k, i) => <span key={k}>{i > 0 && " "}<span className={`badge st-${k}`}>{STATUS_LABEL[k]} {st[k]}</span></span>)}</p>
+          <p className="small" style={{ marginTop: 10 }}>{ST_KEYS.map((k, i) => <span key={k}>{i > 0 && " "}<span className={`badge st-${k}`}>{STATUS_LABEL[k]} {st[k].toLocaleString(S.locale)}</span></span>)}</p>
           <p className="small"><Link to="/research/review">{T.solid.problems(errs)}</Link></p>
         </div>
         <div className="card">

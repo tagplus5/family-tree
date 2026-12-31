@@ -1,6 +1,7 @@
 // Places, gathered once per loaded tree: every event (people's and families') and every photo or document that is
 // on the map, by place key, plus the place texts that aren't on the map yet. Shared by the Places page, the place
 // pages and the person page's map.
+import type { Locale } from "../../strings/locale.ts";
 import { documentType } from "./documents";
 import type { BEvent, BPerson, BTree, Place } from "./pages/browse/shared";
 
@@ -17,7 +18,30 @@ export interface PlaceInfo extends Place {
 }
 export interface Unplaced { text: string; visits: Visit[]; people: string[] }
 
-export const yearOf = (e: { sort?: number | null }) => (e.sort ? Math.floor(e.sort / 10000) : null);
+/** Match a recorded interval if it overlaps the requested calendar years. */
+export function inYears({ dateParts: d }: BEvent, from: number | null, to: number | null) {
+  if (!from && !to) return true;
+  if (!d) return false;
+  if (d.qualifier === "before") return !from || from < d.year || (from === d.year && ((d.month || 1) > 1 || (d.day || 1) > 1));
+  if (d.qualifier === "after") return !to || to > d.year || (to === d.year && ((d.month || 12) < 12 || (d.day || 31) < 31));
+  return (!from || (d.end?.year ?? d.year) >= from) && (!to || d.year <= to);
+}
+
+/** Show the dates in the filtered visits, including any qualifiers on the earliest and latest records. */
+export function visitPeriod(visits: Visit[], shortYear: (event: BEvent) => string) {
+  let first: BEvent | undefined, last: BEvent | undefined;
+  for (const { e } of visits) {
+    const d = e.dateParts;
+    if (!d) continue;
+    if (!first?.dateParts || d.year < first.dateParts.year) first = e;
+    if (!last?.dateParts || (d.end?.year ?? d.year) >= (last.dateParts.end?.year ?? last.dateParts.year)) last = e;
+  }
+  if (!first || !last) return "";
+  const start = shortYear(first), end = shortYear(last);
+  if (start === end) return ` · ${start}`;
+  return first.dateParts?.qualifier || last.dateParts?.qualifier ? ` · ${start} … ${end}` : ` · ${start}–${end}`;
+}
+
 export const PLACE_TYPES = ["country", "region", "county", "city", "district", "street", "building", "cemetery", "church", "landmark", "other"] as const;
 
 export const isPhoto = (m: { file: string; image?: boolean }) => !documentType(m.file) || !!m.image;
@@ -29,9 +53,10 @@ interface Built {
   kids: Record<string, string[]>;            // key → the places directly inside it, by name
   roots: string[];                           // places inside no other, by name
 }
-const cache = new WeakMap<object, Built>();
+const cache = new WeakMap<object, { locale: Locale; built: Built }>();
 
-function build(D: BTree, people: BPerson[]) {
+function build(D: BTree, people: BPerson[], locale: Locale) {
+  const { compare } = new Intl.Collator(locale);
   const places = D.places || {};
   const index: Record<string, PlaceInfo> = {};
   const loose = new Map<string, Unplaced>();
@@ -44,8 +69,11 @@ function build(D: BTree, people: BPerson[]) {
       pl.visits.push(v);
       if (!pl.people.includes(v.p.id)) pl.people.push(v.p.id);
       if (!pl.texts.includes(e.place)) pl.texts.push(e.place);
-      const y = yearOf(e);
-      if (y) { pl.from = pl.from == null ? y : Math.min(pl.from, y); pl.to = pl.to == null ? y : Math.max(pl.to, y); }
+      const d = e.dateParts;
+      if (d) {
+        pl.from = Math.min(pl.from ?? Infinity, d.year);
+        pl.to = Math.max(pl.to ?? -Infinity, d.end?.year ?? d.year);
+      }
     } else if (!v.p.private) {
       const u = loose.get(e.place) || { text: e.place, visits: [], people: [] };
       u.visits.push(v);
@@ -72,11 +100,11 @@ function build(D: BTree, people: BPerson[]) {
   const byText = new Map<string, string>();
   for (const pl of Object.values(index)) for (const t of pl.texts) byText.set(t, pl.key);
   for (const [k, pl] of Object.entries(places)) if (!byText.has(pl.name)) byText.set(pl.name, k);
-  const unplaced = [...loose.values()].sort((a, b) => b.visits.length - a.visits.length || a.text.localeCompare(b.text));
+  const unplaced = [...loose.values()].sort((a, b) => b.visits.length - a.visits.length || compare(a.text, b.text));
   const kids: Record<string, string[]> = {}, roots: string[] = [];
   const short = (k: string) => places[k].short || places[k].name;
   for (const [k, pl] of Object.entries(places)) if (pl.parent && places[pl.parent]) (kids[pl.parent] = kids[pl.parent] || []).push(k); else roots.push(k);
-  for (const list of [roots, ...Object.values(kids)]) list.sort((a, b) => short(a).localeCompare(short(b)));
+  for (const list of [roots, ...Object.values(kids)]) list.sort((a, b) => compare(short(a), short(b)));
   return { index, unplaced, byText, kids, roots };
 }
 
@@ -97,7 +125,6 @@ export function enclosing(D: BTree, key: string) {
 /** What happened at a place and inside it: visits and artifacts, each with the key of where exactly. */
 export function rollup(b: Built, key: string) {
   const visits: (Visit & { at: string })[] = [], artifacts: (Artifact & { at: string })[] = [], people: string[] = [];
-  let from: number | null = null, to: number | null = null;
   const files = new Set<string>();
   for (const k of within(b, key)) {
     const pl = b.index[k];
@@ -105,18 +132,18 @@ export function rollup(b: Built, key: string) {
     for (const v of pl.visits) visits.push({ ...v, at: k });
     for (const a of pl.artifacts) if (!files.has(a.m.file)) { files.add(a.m.file); artifacts.push({ ...a, at: k }); }
     for (const id of pl.people) if (!people.includes(id)) people.push(id);
-    if (pl.from != null) from = from == null ? pl.from : Math.min(from, pl.from);
-    if (pl.to != null) to = to == null ? pl.to : Math.max(to, pl.to);
   }
   visits.sort((a, c) => (a.e.sort || 9e9) - (c.e.sort || 9e9));
-  return { visits, artifacts, people, from, to };
+  return { visits, artifacts, people };
 }
 
-/** Every place on the map that something in this tree points at, by key (computed once per loaded tree). */
-export function placeIndex(D: BTree, people: BPerson[]): Built {
-  let c = cache.get(D);
-  if (!c) cache.set(D, (c = build(D, people)));
-  return c;
+/** Every place on the map that something in this tree points at, by key (sorted for the active language). */
+export function placeIndex(D: BTree, people: BPerson[], locale: Locale): Built {
+  const cached = cache.get(D);
+  if (cached?.locale === locale) return cached.built;
+  const built = build(D, people, locale);
+  cache.set(D, { locale, built });
+  return built;
 }
 
 /** Distance in km between two points (haversine). */
@@ -155,9 +182,9 @@ export function atDepth(D: BTree, key: string, depth: number) {
 }
 
 /** The keys of a place and every place inside it, for "in this place" filters (empty key: no filter). */
-export function inPlace(D: BTree, people: BPerson[], key: string): Set<string> | null {
+export function inPlace(D: BTree, built: Built, key: string): Set<string> | null {
   if (!key || !(D.places || {})[key]) return null;
-  return new Set(within(placeIndex(D, people), key));
+  return new Set(within(built, key));
 }
 
 /** Where a fact is on the map: its place key, or the key of a place whose texts or full name its text is. */
@@ -169,8 +196,8 @@ export function placeOfEvent(b: Built, e: { placeKey?: string; place?: string })
  * The places as options for a "within" filter, nested (indented by depth) in hierarchy order: only places where
  * something happened, in them or inside them, and only those with places inside them unless `leaves` is set.
  */
-export function placeOptions(D: BTree, people: BPerson[], { leaves = false } = {}) {
-  const b = placeIndex(D, people), places = D.places || {};
+export function placeOptions(D: BTree, people: BPerson[], locale: Locale, { leaves = false } = {}) {
+  const b = placeIndex(D, people, locale), places = D.places || {};
   const out: { key: string; label: string; depth: number }[] = [];
   const busy = (k: string): boolean => !!b.index[k] || (b.kids[k] || []).some(busy);
   const walk = (k: string, d: number) => {

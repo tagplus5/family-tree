@@ -3,6 +3,7 @@
 // Needs python3. The private-data check runs only when family-data/ exists, and never prints
 // anything from it beyond person/family IDs and field names.
 import { test } from "node:test";
+import { scopeBundle } from "../worker/scope.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -66,6 +67,25 @@ function parity(dataDir, outDir, { privateData }) {
   return { actual, expected };
 }
 
+// Feed the same fictional raw records to both builders without creating or changing a GEDCOM.
+function buildBoth(people, families = {}) {
+  const raw = { people, families, sources: {}, media: {} };
+  const date = "2026-01-01";
+  const r = spawnSync("python3", ["-c", `
+import contextlib, datetime, io, json, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+import build
+with tempfile.TemporaryDirectory() as root, patch.object(build.g2j, "parse", return_value=json.load(sys.stdin)), patch.object(build, "date") as date:
+    date.today.return_value = datetime.date.fromisoformat(sys.argv[1])
+    with contextlib.redirect_stdout(io.StringIO()):
+        build.main(None, Path(root), Path(root))
+    print((Path(root) / "family.json").read_text())
+`, date], { cwd: path.join(ROOT, "tools"), input: JSON.stringify(raw), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return [derive({ raw }, { today: date }), JSON.parse(r.stdout)];
+}
+
 test("parity with build.py on the example family", () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "derive-example-"));
   const { actual } = parity(path.join(ROOT, "example"), out, { privateData: false });
@@ -116,16 +136,15 @@ const DATES = {
   "1923": [{ year: 1923, month: null, day: null, sort: 19230615 }, "1923"],
   "abt 1900": [{ approx: true, qualifier: "abt", year: 1900, sort: 19000615 }, "c. 1900"],
   "Abt. 1900": [{ approx: true, qualifier: "abt", sort: 19000615 }, "c. 1900"],
-  // quirk: \b after "c." needs a following word character, so "c. 1900" is not approximate
-  "c. 1900": [{ approx: false, qualifier: "", year: 1900 }, "1900"],
+  "c. 1900": [{ approx: false, qualifier: "", year: 1900 }, "c. 1900"], // legacy ranking, localized display
   "c.1900": [{ approx: true, qualifier: "c", year: 1900 }, "c. 1900"],
   "ca 1900": [{ approx: true, qualifier: "ca" }, "c. 1900"],
   "est. 1850": [{ approx: true, qualifier: "est", year: 1850 }, "c. 1850"],
   "bef 1 Jan 1900": [{ approx: true, qualifier: "bef", month: 1, day: 1, sort: 19000100 }, "before 1 Jan 1900"],
   "before 1900": [{ qualifier: "before", sort: 19000614 }, "before 1900"],
   "aft 1880": [{ qualifier: "aft", sort: 18800615 }, "after 1880"],
-  // quirk: "between" keeps the last year
-  "bet 1900 and 1910": [{ approx: true, qualifier: "bet", year: 1910, sort: 19100615 }, "c. 1910"],
+  // Keep the existing sort key while displaying each recorded endpoint at its own precision.
+  "bet 1900 and 1910": [{ approx: true, qualifier: "bet", year: 1910, sort: 19100615 }, "between 1900 and 1910"],
   "1900-1910": [{ approx: true, range: [1900, 1910], year: 1905, sort: 19050615 }, "1900–1910"],
   "1900 - 1911": [{ range: [1900, 1911], year: 1905 }, "1900–1911"],
   "5/13/1963": [{ nonstandard: true, year: 1963, month: 5, day: 13, sort: 19630513 }, "13 May 1963"],
@@ -140,8 +159,8 @@ const DATES = {
   "0999": [{ malformed: true, year: null }, "0999"],
   "12 Sep": [{ malformed: true, year: null }, "12 Sep"],
   "Sept 1950": [{ month: 9, sort: 19500915 }, "Sep 1950"],
-  "éca 1900": [{ approx: false, qualifier: "" }, "1900"],
-  "1 2 1900 1901": [{ year: 1901, day: 2, month: null, sort: 19010602 }, "1901"],
+  "éca 1900": [{ approx: false, qualifier: "" }, "éca 1900"],
+  "1 2 1900 1901": [{ year: 1901, day: 2, month: null, sort: 19010602 }, "1 2 1900 1901"],
   "Dec, 1899": [{ year: 1899, month: 12, sort: 18991215 }, "Dec 1899"],
   "١٩٠٠": [{ year: 1900, sort: 19000615 }, "1900"],
   " ": [{ text: "", malformed: true, year: null }, ""],
@@ -160,8 +179,148 @@ test("parseDate / fmtDate edge cases match build.py", async (t) => {
   assert.equal(parseDate(""), null);
   assert.equal(parseDate(null), null);
   assert.equal(fmtDate(null), "");
-  // build.py crashes (IndexError) on a month > 12 from m/d/y; we only check the parse
   assert.equal(parseDate("13/05/1990").sort, 19901305);
+});
+
+test("the English site and Python preview keep interval endpoints separate", () => {
+  const intervals = {
+    "BET 2 JAN 1973 AND FEB 1975": "between 2 Jan 1973 and Feb 1975",
+    "FROM MAR 1973 TO 4 APR 1975": "from Mar 1973 to 4 Apr 1975",
+    "BET 1973 AND unknown": "BET 1973 AND unknown",
+    "13/05/1990": "13/05/1990",
+    "c. 1900": "c. 1900",
+    "c.١٩٠٠": "c. 1900",
+    "c.１９００": "c. 1900",
+    "FROM MAR 1900": "FROM MAR 1900",
+    "TO MAR 1900": "TO MAR 1900",
+    "BET ABT 1900 AND 1910": "BET ABT 1900 AND 1910",
+    "FROM 1900 TO BEF 1910": "FROM 1900 TO BEF 1910",
+    "ABT 1900-1910": "ABT 1900-1910",
+    "BET 1900 AND 1910-1912": "BET 1900 AND 1910-1912",
+    "31 APR 1900": "31 APR 1900",
+    "29 FEB 1900": "29 FEB 1900",
+    "29 FEB 2000": "29 Feb 2000",
+    "14 1900": "14 1900",
+    "14 MAR 1900 (uncertain)": "14 MAR 1900 (uncertain)",
+  };
+  const dates = Object.keys(intervals);
+  const r = spawnSync("python3", ["-c", `
+import json, sys
+from build import fmt_date, parse_date
+print(json.dumps([fmt_date(parse_date(x)) for x in sys.argv[1:]]))
+`, ...dates], { cwd: path.join(ROOT, "tools"), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), Object.values(intervals));
+  assert.deepEqual(dates.map((date) => fmtDate(parseDate(date))), Object.values(intervals));
+});
+
+test("displaying a dotted circa prefix cannot change which birth determines living privacy", () => {
+  const person = (id, dates) => ({ id, names: [{ given: id, surname: "Example" }], sex: "F", fams: [], famc: [],
+    events: dates.map((date) => ({ type: "Birth", date })) });
+  const people = { P1: person("P1", ["c. 1928", "1925"]), P2: person("P2", ["1925"]), P3: person("P3", ["c. 1929"]) };
+  for (const full of buildBoth(people)) {
+    assert.equal(full.people.P1.birth.year, 1928);
+    assert.deepEqual(full.people.P1.birth.dateParts, { year: 1928, qualifier: "about" });
+    assert.equal(full.people.P1.living, true);
+    assert.equal(full.people.P2.living, false);
+    assert.equal(full.people.P3.living, true);
+    const hidden = scopeBundle(full, { tree: { id: "all" }, view: { living: "hidden" } });
+    assert.deepEqual(Object.keys(hidden.people), ["P2"]);
+  }
+});
+
+test("diagnostics compare recorded years and disjoint calendar bounds, never sorting midpoints", () => {
+  const birth = (date) => ({ type: "Birth", date });
+  const death = (date) => ({ type: "Death", date });
+  const person = (id, events, surname = id) => ({ id, names: [{ given: "Pat", surname }], sex: "M", events, fams: [], famc: [] });
+  const people = {
+    A: person("A", [birth("1900-1910"), { type: "Residence", date: "1904" }, death("2012")], "Example"),
+    B: person("B", [birth("1905")], "Example"),
+    C: person("C", [birth("ABT 1905")], "Example"),
+    D: person("D", [birth("1900"), death("JAN 1900")]),
+    E: person("E", [birth("JUL 1900"), death("JUN 1900")]),
+    F: person("F", [birth("BET 1902 AND 1908"), death("1901")]),
+    G: person("G", [birth("BEF 1905"), death("1900")]),
+    H: person("H", [birth("1900-1910"), birth("1902")]),
+    I: person("I", [birth("1905"), { type: "Residence", date: "1900-1907", citations: [{ title: "Census 1901" }] }]),
+    J: person("J", [birth("AFT 1900"), death("1900")]),
+    K: person("K", [birth("12 APR 1900"), death("APR 1900")]),
+    L: person("L", [birth("1901"), death("BEF 1901")]),
+  };
+  for (const { issues } of buildBoth(people)) {
+    const ids = (kind) => issues.filter((i) => i.kind === kind).map((i) => i.person).sort();
+    assert.deepEqual(ids("death-before-birth"), ["E", "F", "J", "L"]);
+    for (const kind of ["event-outside-life", "possible-duplicate", "conflicting-dates", "age", "cited-after-record"]) {
+      assert.deepEqual(ids(kind), [], kind);
+    }
+    assert.deepEqual(ids("duplicate-event"), ["H"]);
+  }
+});
+
+test("age diagnostics use completed years when the recorded months or days distinguish a birthday", () => {
+  const life = (id, birth, death) => ({ id, names: [], sex: "F", famc: [], fams: [],
+    events: [{ type: "Birth", date: birth }, { type: "Death", date: death }] });
+  for (const { issues } of buildBoth({
+    A: life("A", "21 APR 1900", "20 APR 2006"),
+    B: life("B", "21 APR 1900", "21 APR 2006"),
+    C: life("C", "MAY 1900", "APR 2006"),
+  })) {
+    assert.deepEqual(issues.filter((i) => i.kind === "age").map((i) => [i.person, i.params.age]), [["B", 106]]);
+  }
+});
+
+test("parent and marriage checks use the same bounds as the individual record", () => {
+  const people = {
+    P: { id: "P", names: [], sex: "F", famc: [], fams: ["F"], events: [
+      { type: "Birth", date: "1885-1890" }, { type: "Death", date: "1900" },
+    ] },
+    C: { id: "C", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "NOV 1900" }] },
+    D: { id: "D", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "JAN 1901" }] },
+  };
+  const families = { F: { id: "F", wife: "P", husband: null, children: ["C", "D"], events: [{ type: "Marriage", date: "1899" }] } };
+  for (const { issues } of buildBoth(people, families)) {
+    assert.deepEqual(issues.map((i) => [i.kind, i.person]), [["born-after-parent-death", "D"]]);
+  }
+});
+
+test("a missing day cannot decide an age limit and a certain warning retains both possible ages", () => {
+  const people = {
+    M: { id: "M", names: [], sex: "F", famc: [], fams: ["F"], events: [
+      { type: "Birth", date: "DEC 1900" }, { type: "Death", date: "1 DEC 2006" },
+    ] },
+    C: { id: "C", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "1 DEC 1951" }] },
+    D: { id: "D", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "1 DEC 1952" }] },
+    P: { id: "P", names: [], sex: "F", fams: [], famc: [], events: [
+      { type: "Birth", date: "1900" }, { type: "Death", date: "2007" },
+    ] },
+  };
+  const families = { F: { id: "F", wife: "M", husband: null, children: ["C", "D"], events: [{ type: "Marriage", date: "1913" }] } };
+  for (const { issues } of buildBoth(people, families)) {
+    assert.deepEqual(issues.map((i) => [i.kind, i.person, i.params.age]), [
+      ["parent-age", "D", [51, 52]], ["marriage-age", "M", [12, 13]], ["age", "P", [106, 107]],
+    ]);
+    for (const i of issues) assert.match(i.message, new RegExp(i.params.age.join("–")));
+  }
+});
+
+test("census warnings retain a recorded estimate but never use a range midpoint", () => {
+  const events = ["abt 1960", "1940-1970", "BEF 1960", "AFT 1950", "1951-1959"].map((date) =>
+    ({ type: "Occupation", date, citations: [{ title: "1950 Example Census" }] }));
+  for (const { issues } of buildBoth({ A: { id: "A", names: [], sex: "M", famc: [], fams: [], events } })) {
+    const dates = issues.filter((i) => i.kind === "cited-after-record").map((i) => i.params.date);
+    assert.deepEqual(dates, ["abt 1960", "AFT 1950", "1951-1959"]);
+  }
+});
+
+test("duplicate death checks never promote a partial, qualified or invalid date to an exact day", () => {
+  const dates = ["BEF MAR 1900", "14 MAR 1900", "MAR 1900", "15 MAR 1900", "31 APR 1900", "31 APR 1900",
+    "3 JUN 1910", "3 Jun 1910", "ABT 3 JUN 1910", "FROM 3 JUN 1910"];
+  const people = Object.fromEntries(dates.map((date, n) => {
+    const id = "P" + n;
+    return [id, { id, names: [{ given: id, surname: "Example" }], events: [{ type: "Death", date }], fams: [], famc: [] }];
+  }));
+  const result = derive({ raw: { people, families: {}, sources: {}, media: {} } });
+  assert.deepEqual(result.issues.filter((i) => i.kind === "possible-duplicate").map((i) => i.person).sort(), ["P6", "P7"]);
 });
 
 test("displayName", () => {

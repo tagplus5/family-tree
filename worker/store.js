@@ -6,9 +6,10 @@ import { revertStatements as storyRevert } from "./stories.js";
 import { applyOps } from "./ops.js";
 import { J, now, parse, bumpVersion, guard } from "./db.js";
 import { readTree, writeRecord, restoreRecord, mode as storageMode } from "./storage.js";
-import { S as Strings } from "../strings/index.ts";
+import { api } from "../strings/en/api.ts";
 
-const M = Strings.api.ops;
+// Automatic resolution notes are persisted in the shared history.
+const M = api.ops;
 
 export async function loadEditable(env) {
   const tree = await readTree(env);
@@ -162,10 +163,11 @@ export async function revertBatch(env, batchId, { actor, actorKind, reason, extr
     }
     if (r.entity_type === "finding") {
       // a finding resolved by this batch's edit is reopened (or restored to its earlier resolution) by undoing it
-      const cur = await env.DB.prepare("SELECT data FROM findings WHERE id = ?").bind(+r.entity_id).first();
+      const cur = await env.DB.prepare("SELECT data, version FROM findings WHERE id = ?").bind(+r.entity_id).first();
       if (!cur) continue;
       const data = parse(cur.data, {});
       if (JSON.stringify(data.resolution ?? null) !== JSON.stringify(after ?? null)) continue; // decided again since: leave it
+      st.push(guard(env, "NOT EXISTS (SELECT 1 FROM findings WHERE id = ? AND version = ?)", +r.entity_id, cur.version));
       if (before == null) delete data.resolution; else data.resolution = before;
       st.push(env.DB.prepare("UPDATE findings SET data = ?, version = version + 1 WHERE id = ?").bind(J(data), +r.entity_id));
       st.push(env.DB.prepare("INSERT INTO changes (at, actor, actor_kind, entity_type, entity_id, op, before, after, reason, batch_id) VALUES (?, ?, ?, 'finding', ?, 'revert', ?, ?, ?, ?)")

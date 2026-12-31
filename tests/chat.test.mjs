@@ -109,6 +109,30 @@ test("an editor's assistant sees living relatives in full", async () => {
   assert.ok(v.events.length > 0);
 });
 
+test("chat changes cannot clear a note hidden from the editor", async () => {
+  const principal = "quiet@example.test";
+  await call("PUT", "/api/admin/views/quiet", { body: { name: "No notes", filter: { notes: false } } });
+  await call("PUT", "/api/admin/grants", { body: { principal, tree_id: "all", role: "editor", view_id: "quiet" } });
+  const chat = await chatRow(await newChat(principal));
+  const result = await Chat.proposeChange(env, chat, { summary: "Example", reason: "Example correction",
+    ops: [{ op: "person.update", id: dead().id, set: { sex: "U", notes: [] } }] });
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(" "), /notes are unavailable/i);
+});
+
+test("chat notices carry stable keys and the chat budget error follows the request locale", async () => {
+  const id = await newChat();
+  env.AI_CHAT_DAILY_BUDGET_USD = "0";
+  snapshot = { messages: [{ id: "n1", settlement: { outcome: "aborted" } }, { id: "n2", settlement: { outcome: "failed" } }] };
+  try {
+    const r = await call("POST", `/api/chat/${id}/messages`, { as: EDITOR, locale: "es", body: { text: "Hello" } });
+    assert.equal(r.status, 429);
+    assert.match(r.data.error, /presupuesto.*asistente/);
+    const chat = await call("GET", `/api/chat/${id}`, { as: EDITOR, locale: "es" });
+    assert.deepEqual(chat.data.messages.map((m) => m.notice), ["stopped", "replyFailed"]);
+  } finally { delete env.AI_CHAT_DAILY_BUDGET_USD; snapshot = null; }
+});
+
 test("the conversation view hides the page context and plumbing", async () => {
   const id = await newChat();
   snapshot = {
@@ -205,6 +229,17 @@ test("dismissing changes nothing; a change the tree has outgrown fails cleanly",
   const st = await env.DB.prepare("SELECT status, error FROM chat_changes WHERE id = ?").bind(b.id).first();
   assert.equal(st.status, "failed");
   assert.match(lastPost().body.body, /failed/);
+});
+
+test("a chat change already made by another editor returns a fully localized conflict", async () => {
+  const chat = await chatRow(await newChat());
+  const ops = [{ op: "person.update", id: dead().id, set: { notes: ["Example concurrent note"] } }];
+  const a = await Chat.proposeChange(env, chat, { summary: "Note", reason: "Example", ops });
+  assert.equal(a.ok, true);
+  assert.equal((await call("POST", "/api/edit", { as: OWNER, body: { tree: "all", reason: "Example concurrent edit", ops } })).status, 200);
+  const r = await call("POST", `/api/chat/changes/${a.id}/apply`, { as: EDITOR, locale: "es" });
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /este cambio.*ya figura en el árbol/);
 });
 
 test("losing editor access stops the assistant", async () => {

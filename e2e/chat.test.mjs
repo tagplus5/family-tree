@@ -16,7 +16,7 @@ let reply = { busy: false, messages: [], changes: [] };
 before(async () => {
   srv = await startDevServer({ port: 0, site: SITE, quiet: true });
   browser = await chromium.launch();
-  page = await browser.newPage();
+  page = await browser.newPage({ locale: "en-US" });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|fonts\.g/i.test(m.text())) errors.push(`console: ${m.text()}`); });
   await page.route(/\/api\/me(\?|$)/, async (route) => {

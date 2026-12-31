@@ -2,17 +2,13 @@
 // full detail (diffs, stored values, linked suggestions and runs) and an undo.
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router";
-import { S } from "../../../../strings/index.ts";
+import { formatDate } from "../../../../strings/format.ts";
+import { useStrings } from "../../i18n";
 import { useData } from "../../data";
 import { PersonLink } from "../../lib";
 import { Diff, diffItems } from "../../ops";
 import { useWho } from "../../ui";
 
-const T = S.admin.audit;
-const AUDIT_OPS: Record<string, string> = T.ops;
-const AUDIT_TYPES: Record<string, [string, string]> = T.types;
-const typeName = (t: string, n: number) => { const x = AUDIT_TYPES[t] || [t, `${t}s`]; return n === 1 ? x[0] : x[1]; };
-const fmt = (iso?: string) => (iso ? iso.slice(0, 16).replace("T", " ") : "");
 const short = (v: unknown) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s == null ? "—" : s.length > 140 ? s.slice(0, 137) + "…" : s; };
 const DIFF_TYPES = ["person", "family", "source", "media", "finding", "status"];
 
@@ -24,30 +20,42 @@ function EntityLink({ e }: { e: any }) {
 }
 
 function Summary({ b }: { b: any }) {
-  const parts = Object.entries(b.types).map(([t, n]) => `${n} ${typeName(t, n as number)}`);
+  const T = useStrings().admin.audit;
+  const parts = Object.entries<number>(b.types).map(([t, n]) => T.types[t]?.(n) || `${n} ${t}`);
   const names = b.entities.filter((e: any) => e.label || ["person", "family", "story", "grant", "tree", "view"].includes(e.type)).slice(0, 4);
-  return <><span className="badge">{AUDIT_OPS[b.op] || b.op}</span> {parts.join(", ")}{names.length > 0 && <><br /><span className="small">{names.map((e: any, i: number) => <span key={i}>{i > 0 && ", "}<EntityLink e={e} /></span>)}{b.count > names.length ? ", …" : ""}</span></>}</>;
+  return <><span className="badge">{T.ops[b.op] || b.op}</span> {parts.join(", ")}{names.length > 0 && <><br /><span className="small">{names.map((e: any, i: number) => <span key={i}>{i > 0 && ", "}<EntityLink e={e} /></span>)}{b.count > names.length ? ", …" : ""}</span></>}</>;
 }
 
-function FieldDiff({ a, b }: { a: any; b: any }) {
+function FieldDiff({ type, a, b }: { type: string; a: any; b: any }) {
+  const S = useStrings(), { access, sites } = S.admin;
+  const fields: Record<string, string> = { ...S.common.fields, role: access.people.columns.role, access: sites.form.access, source_quality: sites.form.quality, enabled: sites.form.enabled };
+  const labels: Record<string, Record<string, string>> = type === "todo" ? { status: S.research.todos.status, priority: S.common.priority }
+    : type === "grant" ? { role: access.people.roles }
+    : type === "research_site" ? { access: sites.access, source_quality: sites.quality } : {};
+  const display = (k: string, value: unknown) => typeof value === "string" && Object.hasOwn(labels, k) && Object.hasOwn(labels[k], value) ? labels[k][value] : short(value);
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
-  return <ul className="diff-fields">{keys.map((k) => <li key={k}><b>{k}</b>: <span className="d-from">{short(a[k])}</span> → <span className="d-to">{short(b[k])}</span></li>)}</ul>;
+  return <ul className="diff-fields">{keys.map((k) => <li key={k}><b>{Object.hasOwn(fields, k) ? fields[k] : k}</b>: <span className="d-from">{display(k, a[k])}</span> → <span className="d-to">{display(k, b[k])}</span></li>)}</ul>;
 }
 const hasFieldDiff = (a: any, b: any) => a != null && b != null && typeof a === "object" && typeof b === "object" &&
   [...new Set([...Object.keys(a), ...Object.keys(b)])].some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
 
 function RowDetail({ r }: { r: any }) {
   const { D } = useData();
+  const S = useStrings(), T = S.admin.audit;
   const ch = { type: r.type, id: r.entity, before: r.before, after: r.after };
   const canDiff = DIFF_TYPES.includes(r.type);
   let visible = false;
-  if (canDiff) { try { visible = diffItems(D, ch).length > 0; } catch { visible = false; } }
+  if (canDiff) { try { visible = diffItems(D, ch, S).length > 0; } catch { visible = false; } }
   const body = visible ? <Diff changes={[ch]} />
-    : r.change === "updated" && hasFieldDiff(r.before, r.after) ? <FieldDiff a={r.before} b={r.after} />
+    : r.change === "updated" && hasFieldDiff(r.before, r.after) ? <FieldDiff type={r.type} a={r.before} b={r.after} />
     : canDiff ? <p className="small muted">{T.row.noDifferences}</p> : null;
+  // Operations without snapshots (such as setting the language) do not imply a new record.
+  const op = T.ops[r.op] || r.op;
+  const change = r.before == null && r.after == null ? op
+    : (S.common.fields[r.change] || r.change) + (r.op === "edit" ? "" : ` (${op})`);
   return (
     <div className="audit-entity">
-      <div className="small"><b>{typeName(r.type, 1)}</b> {r.type === "person" && D.people[r.entity] ? <PersonLink id={r.entity} /> : r.entity} · {r.change}{r.op !== "edit" ? ` (${AUDIT_OPS[r.op] || r.op})` : ""}{r.version_after ? T.row.version(r.version_after) : ""}</div>
+      <div className="small"><b>{T.types[r.type]?.() || r.type}</b> {r.type === "person" && D.people[r.entity] ? <PersonLink id={r.entity} /> : r.entity} · {change}{r.version_after ? T.row.version(r.version_after) : ""}</div>
       {body}
       <details className="small"><summary>{T.row.storedValues}</summary><div className="audit-raw">
         <div><b>{T.row.before}</b><pre>{JSON.stringify(r.before, null, 1) || "—"}</pre></div>
@@ -58,7 +66,10 @@ function RowDetail({ r }: { r: any }) {
 }
 
 function Detail({ d, onUndone }: { d: any; onUndone: () => void }) {
-  const X = T.detail;
+  const S = useStrings(), T = S.admin.audit, X = T.detail;
+  const { queue, agentRuns } = S.research;
+  const kinds: Record<string, string> = queue.kind, statuses: Record<string, string> = queue.status;
+  const runStatuses: Record<string, string> = agentRuns.runStatus;
   const { api } = useData();
   const who = useWho();
   const [undone, setUndone] = useState(false);
@@ -74,14 +85,14 @@ function Detail({ d, onUndone }: { d: any; onUndone: () => void }) {
   return (
     <div className="audit-detail">
       <dl className="audit-meta small">
-        <dt>{X.when}</dt><dd>{X.utc(fmt(first.at))}</dd>
+        <dt>{X.when}</dt><dd>{X.utc(formatDate(S.locale, first.at, true))}</dd>
         <dt>{X.who}</dt><dd>{who(first.actor)}{first.actor_kind === "agent" ? X.agent : ""}{first.on_behalf_of ? X.onBehalfOf(who(first.on_behalf_of)) : ""}</dd>
         {first.via && <><dt>{X.via}</dt><dd>{/^run-/.test(first.via) ? <Link to="/research/agents">{X.agentRun(first.via)}</Link> : first.via}</dd></>}
         {d.batch && <><dt>{X.editId}</dt><dd><code>{d.batch}</code></dd></>}
         {reasons.length > 0 && <><dt>{X.why}</dt><dd>{reasons.map((x, i) => <Fragment key={i}>{i > 0 && <br />}{x}</Fragment>)}</dd></>}
         {(sources || []).length > 0 && <><dt>{X.sources}</dt><dd>{sources.map((s: any, i: number) => <Fragment key={i}>{i > 0 && "; "}{s.url ? <a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a> : s.title || ""}</Fragment>)}</dd></>}
-        {d.proposals.map((p: any) => <Fragment key={`p${p.id}`}><dt>{X.suggestion}</dt><dd><Link to="/research/queue">#{p.id}</Link>{X.suggestionBy(p.kind, who(p.author), p.status)}{p.reviewed_by ? X.reviewedBy(who(p.reviewed_by)) : ""}{p.rationale && <><br /><span className="muted">{p.rationale.slice(0, 300)}</span></>}</dd></Fragment>)}
-        {d.runs.map((r: any, i: number) => <Fragment key={`r${i}`}><dt>{X.run}</dt><dd>{X.runBy(r.kind || X.runKind, who(r.started_by), r.instructions, r.status)}</dd></Fragment>)}
+        {d.proposals.map((p: any) => <Fragment key={`p${p.id}`}><dt>{X.suggestion}</dt><dd><Link to="/research/queue">#{p.id}</Link>{X.suggestionBy(kinds[p.kind] || p.kind, who(p.author), statuses[p.status] || p.status)}{p.reviewed_by ? X.reviewedBy(who(p.reviewed_by)) : ""}{p.rationale && <><br /><span className="muted">{p.rationale.slice(0, 300)}</span></>}</dd></Fragment>)}
+        {d.runs.map((r: any, i: number) => <Fragment key={`r${i}`}><dt>{X.run}</dt><dd>{X.runBy(X.runKind[r.kind || "research"] || r.kind, who(r.started_by), r.instructions, runStatuses[r.status] || r.status)}</dd></Fragment>)}
       </dl>
       <div>{d.rows.map((r: any, i: number) => <RowDetail key={i} r={r} />)}</div>
       {undoable && <p>{undone ? <span className="small">{X.undone}</span>
@@ -91,6 +102,7 @@ function Detail({ d, onUndone }: { d: any; onUndone: () => void }) {
 }
 
 function Batch({ b, open, onToggle, onUndone }: { b: any; open: boolean; onToggle: () => void; onUndone: () => void }) {
+  const S = useStrings(), T = S.admin.audit;
   const { api } = useData();
   const who = useWho();
   const [d, setD] = useState<{ data?: any; error?: string } | null>(null);
@@ -105,7 +117,7 @@ function Batch({ b, open, onToggle, onUndone }: { b: any; open: boolean; onToggl
   return (
     <>
       <tr className={`audit-row${open ? " open" : ""}`} data-key={b.key} tabIndex={0} aria-expanded={open} onClick={click} onKeyDown={key}>
-        <td className="small nowrap">{fmt(b.at)}</td>
+        <td className="small nowrap">{formatDate(S.locale, b.at, true)}</td>
         <td className="small">{who(b.actor)}{b.on_behalf_of && <><br /><span className="muted">{T.forWhom(who(b.on_behalf_of))}</span></>}</td>
         <td><Summary b={b} /></td>
         <td className="small">{(b.reason || "").slice(0, 160)}{(b.reason || "").length > 160 ? "…" : ""}</td>
@@ -119,6 +131,7 @@ function Batch({ b, open, onToggle, onUndone }: { b: any; open: boolean; onToggl
 }
 
 export function Audit() {
+  const S = useStrings(), T = S.admin.audit;
   const linkedQuery = useSearchParams()[0].get("q") || "";
   const { api } = useData();
   const who = useWho();
@@ -159,8 +172,8 @@ export function Audit() {
   return (
     <div id="audit">
       <form className="filters" id="au-f" onSubmit={filter}>
-        <select name="actor" aria-label={F.who} defaultValue={st.actor}><option value="">{F.anyone}</option>{st.actors.map((a) => <option key={a.v} value={a.v}>{who(a.v)} ({a.n})</option>)}</select>
-        <select name="type" aria-label={F.what} defaultValue={st.type}><option value="">{F.anyRecord}</option>{st.types.map((t) => <option key={t.v} value={t.v}>{typeName(t.v, 2)} ({t.n})</option>)}</select>
+        <select name="actor" aria-label={F.who} defaultValue={st.actor}><option value="">{F.anyone}</option>{st.actors.map((a) => <option key={a.v} value={a.v}>{who(a.v)} ({a.n.toLocaleString(S.locale)})</option>)}</select>
+        <select name="type" aria-label={F.what} defaultValue={st.type}><option value="">{F.anyRecord}</option>{st.types.map((t) => <option key={t.v} value={t.v}>{T.types[t.v]?.(t.n) || `${t.n} ${t.v}`}</option>)}</select>
         <input name="q" type="search" placeholder={F.search} defaultValue={st.q} style={{ flex: 1, minWidth: 180 }} /><button className="btn">{F.submit}</button>
       </form>
       {st.rows.length ? (

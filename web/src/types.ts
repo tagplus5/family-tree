@@ -1,18 +1,23 @@
 // The shapes /api/tree and /api/me return, as far as the React pages use them. The tree is derived server-side
 // (worker/derive.js) and scoped to the viewer (worker/scope.js).
 
+import type { Locale } from "../../strings/locale.ts";
+import type { DateParts } from "../../strings/genealogy.ts";
+
 export interface Event {
-  fid?: string; type: string; date?: string; place?: string; value?: string; note?: string; dateDisplay?: string; sort?: number | null;
+  fid?: string; type: string; date?: string; place?: string; value?: string; note?: string; dateDisplay?: string; dateParts?: DateParts | null; sort?: number | null;
   citations?: { source?: string; page?: string; url?: string; title?: string; [k: string]: unknown }[];
   review?: { status?: string; by?: string; at?: string; note?: string; evidence?: any[] } | null;
   placeKey?: string; misfiled?: boolean; age?: string; address?: string;
 }
+export type VitalEvent = { year?: number | null; date?: string; dateParts?: DateParts | null; place?: string };
 export interface Person {
   id: string; name: string; given: string; surname: string; sex?: string;
+  nameKind?: "unknown" | "missingGiven" | "anonymous";
   names: { fid?: string; given: string; surname: string; suffix?: string; type?: string }[];
   events: Event[]; famc: string[]; fams: string[];
-  birth?: { year?: number | null; date?: string; place?: string } | null;
-  death?: { year?: number | null; date?: string; place?: string } | null;
+  birth?: VitalEvent | null;
+  death?: VitalEvent | null;
   burial?: { place?: string; note?: string } | null; sexOriginal?: string;
   living?: boolean; private?: boolean; branch?: string; relation?: string | null; status?: string; statusNote?: string;
   direct?: boolean; generation?: number | null; relationVia?: string | null; citations?: any[]; notes?: string[]; media?: any[];
@@ -25,6 +30,7 @@ export interface Research {
   branches?: Branch[]; stories?: Story[]; findings?: any[]; todo?: any[]; context?: any[]; [k: string]: unknown;
 }
 export interface Account {
+  uiLocale: Locale | null;
   principal: string; kind: string; displayName?: string; isOwner: boolean; personId?: string | null;
   trees: { id: string; name: string; role: string; view?: string | null }[]; ai?: boolean;
 }

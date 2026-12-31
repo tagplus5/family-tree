@@ -3,7 +3,8 @@
 // that replaces any remaining name or ID of a hidden person inside free text (issue messages, event notes, story
 // bodies, findings). tests/scope.test.mjs asserts no hidden ID or name survives anywhere in the JSON.
 
-import { cleanPlace, placeText } from "./derive.js";
+import { ancestorsOf, cleanPlace, placeText } from "./derive.js";
+import { genealogy } from "../strings/en/genealogy.ts";
 
 export const DEFAULT_VIEW = { living: "full", research: true, notes: true, media: true, sources: true };
 
@@ -67,7 +68,7 @@ function generationDistance(bundle, root) {
 
 const strip = (p, keep) => Object.fromEntries(Object.entries(p).filter(([k]) => keep.includes(k)));
 
-export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, isOwner = false }) {
+export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, isOwner = false, placeRules = [] }) {
   const v = Object.assign({}, DEFAULT_VIEW, view || {});
   const def = tree.definition || tree;
   const P0 = full.people, F0 = full.families;
@@ -86,6 +87,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
   // living people this view reduces to a name (or to "Living …"): research, stories, media and profiles about them
   // are dropped too, since research covers living relatives like anyone else
   const reduced = new Set([...ids].filter((id) => P0[id].living && (v.living === "names-only" || v.living === "anonymous")));
+  const restricted = hidden.size || reduced.size || !v.research || !v.notes || !v.sources || !v.media;
   const open = (x) => ids.has(x) && !reduced.has(x);
 
   // ---- 2. families: keep visible members only
@@ -107,7 +109,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
 
   // ---- 3. people, with the view's living/notes/media/sources policy
   const people = {};
-  const BASIC = ["id", "name", "given", "surname", "sex", "living", "branch", "famc", "fams", "names", "direct", "generation"];
+  const BASIC = ["id", "name", "nameKind", "given", "surname", "sex", "living", "branch", "famc", "fams", "names"];
   for (const id of ids) {
     let p = Object.assign({}, P0[id]);
     p.famc = (p.famc || []).filter((f) => families[f]);
@@ -117,7 +119,9 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
       Object.assign(p, { events: [], birth: null, death: null, burial: null, notes: [], media: [], citations: [], issues: [], private: true });
       // The names-only projection is still a full-name display, never a name record with citations or review metadata.
       p.names = (p.names || []).map((name) => strip(name, ["given", "surname", "suffix", "type"]));
-      if (v.living === "anonymous") Object.assign(p, { name: `Living ${p.surname || ""}`.trim(), given: "", names: [{ given: "", surname: p.surname || "" }] });
+      if (v.living === "anonymous") Object.assign(p, {
+        name: genealogy.anonymous(p.surname || ""), nameKind: "anonymous", given: "", names: [{ given: "", surname: p.surname || "" }],
+      });
     }
     if (!v.notes || !v.research || [...(p.famc || []), ...(p.fams || [])].some((fid) => {
       const f = F0[fid];
@@ -137,15 +141,21 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
 
   // ---- 4. relationship labels relative to the viewer (or the tree's root), never to the owner
   const home = (ids.has(viewerPersonId) && viewerPersonId) || (ids.has(scopeRoot) && scopeRoot) || [...ids][0];
+  const ancestors = home ? ancestorsOf(people, families, home) : new Map();
+  for (const [id, person] of Object.entries(people)) {
+    person.direct = ancestors.has(id);
+    person.generation = ancestors.get(id) ?? null;
+  }
   if (helpers.relationLabels && home) {
     const labels = helpers.relationLabels(people, families, home);
     for (const [id, p] of Object.entries(people)) {
       const l = labels[id] || {};
       p.relation = l.relation || null;
+      p.kinship = l.kinship || null;
       if (l.relationVia && ids.has(l.relationVia)) p.relationVia = l.relationVia; else delete p.relationVia;
     }
-  } else if (!isOwner) {
-    for (const p of Object.values(people)) { p.relation = null; delete p.relationVia; }
+  } else if (!isOwner || restricted || home !== full.home) {
+    for (const p of Object.values(people)) { p.relation = null; delete p.kinship; delete p.relationVia; }
   }
 
   // ---- 5. research layer
@@ -200,21 +210,20 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
   let issues;
   if (!v.research) issues = [];
   else if (helpers.checkIssues) {
-    try { issues = helpers.checkIssues(people, families, research, full.sources || {}); } catch { issues = null; }
+    try { issues = helpers.checkIssues(people, families, { ...research, place_rules: placeRules }, sources); } catch { issues = null; }
   }
-  if (!issues) issues = (full.issues || []).filter((i) => !i.person || ids.has(i.person));
+  // Original diagnostics can embed dates, notes or sources removed by the projection, even for a visible person.
+  if (!issues) issues = restricted ? [] : (full.issues || []).filter((i) => !i.person || ids.has(i.person));
   for (const p of Object.values(people)) if (p.issues) p.issues = issues.filter((i) => i.person === p.id);
 
   const aliases = Object.fromEntries(Object.entries(full.aliases || {}).filter(([, to]) => ids.has(to)));
   // a view that hides no one gets every place record (places nothing points at yet included); others only theirs
-  let places = !hidden.size && !reduced.size && v.media ? full.places : scopePlaces(full.places, people, families, research.media);
-  // a place's note is free text like any other note: a view without notes gets none
-  if (!v.notes) places = Object.fromEntries(Object.entries(places || {}).map(([k, { note, ...pl }]) => [k, pl]));
+  const places = !hidden.size && !reduced.size && v.media ? full.places : scopePlaces(full.places, people, families, research.media);
   const out = { generated: full.generated, home, people, families, sources, media, issues, aliases, research,
     places, scope: { tree: tree.id, treeName: tree.name, view: v } };
 
   // ---- 8. text scrub: no hidden person's name or ID may survive in any string, nor an anonymous living person's name
-  return scrub(out, hidden, full.people, people, v.living === "anonymous" ? reduced : new Set());
+  return scrub(out, hidden, full.people, people, v.living === "anonymous" ? reduced : new Set(), v);
 }
 
 function scopeFact(fact, v) {
@@ -232,7 +241,7 @@ function scopeFact(fact, v) {
 
 function namesOf(p) {
   const out = new Set();
-  if (p.name && p.name !== "Unknown") out.add(p.name);
+  if (p.name && p.nameKind !== "unknown") out.add(p.name);
   for (const n of p.names || []) {
     const g = (n.given || "").trim(), s = (n.surname || "").trim();
     if (g && s && g !== "?") out.add(`${g} ${s}`);
@@ -240,16 +249,39 @@ function namesOf(p) {
   return out;
 }
 
+const isNoteKey = (key) => key === "note" || key === "notes" || key === "status_note" || key === "statusNote";
+
+// A hidden note can be nested in a citation, a proposed operation or an audit snapshot.
+// Even a blank field in a request is significant because it clears the stored value.
+function noteFields(value, found = []) {
+  if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (isNoteKey(key)) found.push(item);
+      else noteFields(item, found);
+    }
+  }
+  return found;
+}
+
+export const editsNotes = (payload) => noteFields(payload).length > 0;
+
+// Removing a fact, merging records or reverting a batch can change notes implicitly.
+export function notesChanged(before, after) {
+  const values = (record) => JSON.stringify(noteFields(record).filter((value) => value?.length));
+  return values(before) !== values(after);
+}
+
 /** Apply the tree's free-text redaction to data assembled outside scopeBundle (history, queues, comments). */
 export function scrubFor(value, full, bundle) {
   const hidden = new Set(Object.keys(full.people).filter((id) => !Object.hasOwn(bundle.people, id)));
   const anonymous = new Set(bundle.scope.view.living === "anonymous"
     ? Object.values(bundle.people).filter((p) => p.private).map((p) => p.id) : []);
-  return scrub(value, hidden, full.people, bundle.people, anonymous);
+  return scrub(value, hidden, full.people, bundle.people, anonymous, bundle.scope.view);
 }
 
-export function scrub(out, hidden, allPeople, visiblePeople, nameOnly = new Set()) {
-  if (!hidden.size && !nameOnly.size) return out;
+export function scrub(out, hidden, allPeople, visiblePeople, nameOnly = new Set(), view = DEFAULT_VIEW) {
+  const hideNotes = view.notes === false;
+  if (!hidden.size && !nameOnly.size && !hideNotes) return out;
   const visibleNames = new Set();
   for (const p of Object.values(visiblePeople)) if (!nameOnly.has(p.id)) for (const n of namesOf(p)) visibleNames.add(n.toLowerCase());
   const hiddenNames = new Set();
@@ -265,11 +297,22 @@ export function scrub(out, hidden, allPeople, visiblePeople, nameOnly = new Set(
     if (nameRe) t = t.replace(nameRe, "[private]");
     return t;
   };
+  // A hidden name such as "Unknown" can coincide with a generated tag. Never exempt free text.
+  const isTag = (key, value) => out.people === visiblePeople && (
+    ((key === "nameKind" || key === "kind") && ["unknown", "anonymous", "missingGiven"].includes(value))
+    || (key === "qualifier" && ["before", "after", "about", "range", "between", "from"].includes(value))
+    || (key === "role" && ["father", "mother", "husband", "wife"].includes(value))
+  );
+  // Notes also occur on nested citations, sources, media, places and status records.
+  // Leave record IDs and the view's own boolean switches intact.
+  const allowed = ([key, value]) => !hidden.has(key)
+    && !(hideNotes && isNoteKey(key) && (typeof value === "string" || (Array.isArray(value) && value.length)))
+    && !(hideNotes && key === "proposed_ops" && editsNotes(value));
   const walk = (x) => {
     if (typeof x === "string") return clean(x);
     if (Array.isArray(x)) return x.map(walk);
     if (x && typeof x === "object") {
-      return Object.fromEntries(Object.entries(x).filter(([k]) => !hidden.has(k)).map(([k, val]) => [k, walk(val)]));
+      return Object.fromEntries(Object.entries(x).filter(allowed).map(([k, val]) => [k, isTag(k, val) ? val : walk(val)]));
     }
     return x;
   };

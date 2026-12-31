@@ -3,27 +3,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useData } from "../../data";
-import { ago, todosFor } from "../../tree";
+import { todosFor } from "../../tree";
+import { useLabels, useStrings } from "../../i18n";
 import { Linkify, useWho } from "../../ui";
 import { usePerson } from "./context";
-import { S } from "../../../../strings/index.ts";
 
-const T = S.person.todos;
-
-const STATUS_TXT: Record<string, string> = T.status;
 const closedSt = (s: string) => ["done", "wont_do"].includes(s);
 
 export function Todos() {
+  const S = useStrings(), T = S.person.todos;
   const { D, live } = useData();
   const { id } = usePerson();
   if (!live) {
     const todos = todosFor(D, id);
-    return <div id="w-todos">{todos.length ? <ul>{todos.map((t, i) => <li key={i}><span className={`prio-${t.priority}`}>[{t.priority}]</span> {t.task}{t.where && <> <span className="muted small">— <Linkify text={t.where} /></span></>}</li>)}</ul> : <p className="muted small">{T.none}</p>}</div>;
+    return <div id="w-todos">{todos.length ? <ul>{todos.map((t, i) => <li key={i}><span className={`prio-${t.priority}`}>[{S.common.priority[t.priority] || t.priority}]</span> {t.task}{t.where && <> <span className="muted small">— <Linkify text={t.where} /></span></>}</li>)}</ul> : <p className="muted small">{T.none}</p>}</div>;
   }
   return <div id="w-todos"><LiveTodos /></div>;
 }
 
 function LiveTodos() {
+  const T = useStrings().person.todos;
   const { api } = useData();
   const { id, p } = usePerson();
   const [state, setState] = useState<{ todos?: any[]; error?: string }>({});
@@ -60,6 +59,8 @@ function LiveTodos() {
 }
 
 function TodoRow({ t, reload }: { t: any; reload: () => void }) {
+  const S = useStrings(), T = S.person.todos;
+  const { ago } = useLabels();
   const { D, editor, ai, api } = useData();
   const { p } = usePerson();
   const who = useWho();
@@ -85,8 +86,8 @@ function TodoRow({ t, reload }: { t: any; reload: () => void }) {
   const st = t.status === "done" ? "verified" : t.status === "needs_review" ? "partly-verified" : "unverified";
   return (
     <li className={`todo-item prio-b-${t.priority}`} data-id={t.id}>
-      <div className="todo-head"><span className={`prio-${t.priority}`}>{t.priority}</span>{" "}
-        <span className={`badge st-${st}`}>{STATUS_TXT[t.status]}</span>{" "}
+      <div className="todo-head"><span className={`prio-${t.priority}`}>{S.common.priority[t.priority] || t.priority}</span>{" "}
+        <span className={`badge st-${st}`}>{T.status[t.status] || t.status}</span>{" "}
         {t.assignee ? <span className="small">{who(t.assignee)}</span> : <span className="small muted">{T.unassigned}</span>}{" "}
         <span className="small muted">{T.added(ago(t.created_at), who(t.created_by))}</span></div>
       <div>{t.task}</div>
@@ -98,7 +99,7 @@ function TodoRow({ t, reload }: { t: any; reload: () => void }) {
         {ai && !p.private && !["done", "wont_do", "needs_review"].includes(t.status) && (!t.assignee || mine) && <button className="btn" data-a="ai" title={T.aiTitle} onClick={() => act("ai")}>{T.ai}</button>}
         {canStatus && !closedSt(t.status) && (
           <select data-a="status" aria-label={T.statusLabel} value={t.status} onChange={(e) => act("status", e.target.value)}>
-            {Object.entries(STATUS_TXT).filter(([k]) => editor || ["open", "in_progress", "needs_review"].includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(T.status).filter(([k]) => editor || ["open", "in_progress", "needs_review"].includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         )}
         <button className="linklike" data-a="history" onClick={() => setHist((h) => !h)}>{T.history}</button>
@@ -109,6 +110,8 @@ function TodoRow({ t, reload }: { t: any; reload: () => void }) {
 }
 
 function TodoHistory({ t }: { t: any }) {
+  const T = useStrings().person.todos;
+  const { ago } = useLabels();
   const { api } = useData();
   const who = useWho();
   const [events, setEvents] = useState<any[] | null>(null);
@@ -121,9 +124,10 @@ function TodoHistory({ t }: { t: any }) {
     <>
       <ul className="history">{events.map((e, i) => {
         const d = e.data || {};
-        const what = e.kind === "status" ? `${STATUS_TXT[d.from] || d.from || "?"} → ${STATUS_TXT[d.to] || d.to}${d.note ? `: ${d.note}` : ""}`
-          : e.kind === "assigned" ? `${T.events.assignedTo(who(d.to) || T.events.nobody)}${d.run ? T.events.agentRun : ""}`
+        const what = e.kind === "status" ? `${T.status[d.from] || d.from || "?"} → ${T.status[d.to] || d.to}${d.note ? `: ${d.note}` : ""}`
+          : e.kind === "assigned" ? `${T.events.assignedTo(d.to ? who(d.to) : T.events.nobody)}${d.run ? T.events.agentRun : ""}`
           : e.kind === "proposal" ? <>{T.events.filed} <Link to="/research/queue">{T.events.suggestion(d.proposal)}</Link></>
+          : e.kind === "created" ? T.events.created
           : e.kind === "comment" ? `“${d.text}”` : e.kind === "edited" ? T.events.changed(d.field) : e.kind;
         return <li key={i}>{ago(e.at)} · {who(e.actor)} · {what}</li>;
       })}</ul>

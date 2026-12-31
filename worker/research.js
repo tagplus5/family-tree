@@ -2,7 +2,9 @@
 // are applied when an editor approves them. Validation mirrors tools/merge_research.py so local and web paths agree.
 
 import { J, now, audit, parse, guard } from "./db.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
+import { fail } from "./http.js";
+import { notesChanged } from "./scope.js";
 
 export const RANK = { unverified: 0, "partly-verified": 1, verified: 2, disputed: 3 };
 const KINDS = new Set(["confirmed", "correction", "conflict", "data-error", "new-fact", "new-person"]);
@@ -96,8 +98,8 @@ export function validateBatch(b, visible) {
     if (s.people != null && !Array.isArray(s.people)) { errs.push(M.peopleArray(w)); return; }
     (s.people || []).forEach((p) => person(p, w));
     for (const m of String(s.body || "").matchAll(/\[\[([^|\]]+)/g)) person(m[1], `${w}.body link`);
-    // a revision carries the story's existing citations forward; it must keep some, but they were already accepted
-    if (!batchObjects(s.sources) || !s.sources.length) errs.push(M.keepCitations(w));
+    // Omit sources to keep the current citations, including any notes hidden from the author.
+    if (s.sources !== undefined && (!batchObjects(s.sources) || !s.sources.length)) errs.push(M.keepCitations(w));
   });
   (b.todo || []).forEach((t, i) => {
     person(t.person, `todo[${i}]`, false);
@@ -120,7 +122,7 @@ export function validateBatch(b, visible) {
 export const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
 /** D1 statements that apply an approved research batch. Idempotent like merge_research.py (skips duplicates). */
-export async function researchStatements(env, b, { actor, actorKind, proposalId, treeId, canReadTodo }) {
+export async function researchStatements(env, b, { actor, actorKind, proposalId, treeId, canEditNotes, canReadTodo }) {
   const t = now();
   const st = [];
   const existing = new Set((await env.DB.prepare("SELECT person_id, json_extract(data, '$.finding') AS f FROM findings").all()).results.map((r) => `${r.person_id}|${r.f}`));
@@ -133,11 +135,12 @@ export async function researchStatements(env, b, { actor, actorKind, proposalId,
     const cur = await env.DB.prepare("SELECT data, version FROM statuses WHERE person_id = ?").bind(pid).first();
     const c = cur ? JSON.parse(cur.data) : null;
     if (c && RANK[s.status] < RANK[c.status]) continue;
+    const next = c?.note && !Object.hasOwn(s, "note") ? { ...s, note: c.note } : s;
     st.push(cur
       ? guard(env, "NOT EXISTS (SELECT 1 FROM statuses WHERE person_id = ? AND version = ?)", pid, cur.version)
       : guard(env, "EXISTS (SELECT 1 FROM statuses WHERE person_id = ?)", pid));
-    st.push(env.DB.prepare("INSERT INTO statuses (person_id, data, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(person_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, version = version + 1").bind(pid, J(s), t, actor));
-    st.push(audit(env, { actor, actorKind, entityType: "status", entityId: pid, op: "set", before: c, after: s, proposalId }));
+    st.push(env.DB.prepare("INSERT INTO statuses (person_id, data, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(person_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, version = version + 1").bind(pid, J(next), t, actor));
+    st.push(audit(env, { actor, actorKind, entityType: "status", entityId: pid, op: "set", before: c, after: next, proposalId }));
   }
   for (const s of b.stories || []) {
     const slug = s.slug || slugify(s.title);
@@ -149,6 +152,7 @@ export async function researchStatements(env, b, { actor, actorKind, proposalId,
     st.push(guard(env, "NOT EXISTS (SELECT 1 FROM stories WHERE slug = ? AND version = ?)", s.slug, cur.version));
     const before = parse(cur.data, {});
     const after = Object.assign({}, before, { title: s.title || before.title, body: s.body, people: s.people || before.people, sources: s.sources || before.sources, revised: t.slice(0, 10) });
+    if (!canEditNotes && notesChanged(before, after)) fail(403, S.api.edit.notesHidden);
     st.push(env.DB.prepare("UPDATE stories SET data = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE slug = ?").bind(J(after), t, actor, s.slug));
     st.push(audit(env, { actor, actorKind, entityType: "story", entityId: s.slug, op: "revise", before, after, reason: s.reason || null, proposalId }));
   }

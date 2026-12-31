@@ -150,6 +150,63 @@ test("findings: an edit resolves them in the same change; others are kept as is 
   assert.ok(h.some((x) => x.op === "dismissed" && x.entities.some((e) => e.type === "finding")), "finding decisions are in the person's history");
 });
 
+test("restricted editors keep private evidence across finding changes, undo and status approvals", async () => {
+  const editor = "quiet-editor@example.test";
+  await call("PUT", "/api/admin/views/quiet", { body: { name: "No notes", filter: { notes: false } } });
+  await call("PUT", "/api/admin/grants", { body: { principal: editor, tree_id: "all", role: "editor", view_id: "quiet" } });
+  const note = "Hidden example note";
+  const suggest = async (payload, reviewer) => {
+    const r = await call("POST", "/api/proposals", { as: MEMBER, body: { tree: "all", kind: "research", payload } });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    const approval = await call("POST", `/api/proposals/${r.data.proposal.id}/approve`, { as: reviewer });
+    assert.equal(approval.status, 200, JSON.stringify(approval.data));
+  };
+  await suggest({ findings: [{ person: pid, kind: "correction", confidence: "high", finding: "Example update",
+    sources: [{ title: "Example evidence", note }], proposed_ops: [{ op: "person.update", id: pid, set: { notes: [note] } }] }] }, EDITOR);
+  const read = async (as) => (await tree(as)).research.findings.find((f) => f.finding === "Example update");
+  const { id } = await read(editor);
+  for (const status of ["resolved", "open"]) {
+    const saved = await call("PATCH", `/api/findings/${id}`, { as: editor, body: { tree: "all", status } });
+    assert.equal(saved.status, 200);
+    assert.doesNotMatch(JSON.stringify(saved.data), /Hidden example note|proposed_ops/);
+    assert.equal((await read(EDITOR)).sources[0].note, note);
+  }
+  const fix = await edit({ resolves: [id], ops: [{ op: "event.add", entity: "person", id: pid, event: { type: "Occupation", value: "Example" } }] }, editor);
+  assert.equal(fix.status, 200);
+  assert.equal((await read(editor)).resolution.status, "resolved");
+  const undone = await call("POST", `/api/changes/${fix.data.batch}/revert?tree=all`, { as: editor });
+  assert.equal(undone.status, 200);
+  assert.equal((await read(EDITOR)).resolution, undefined);
+  const status = await edit({ ops: [{ op: "person.update", id: pid, set: { research_status: "unverified", status_note: note } }] });
+  assert.equal(status.status, 200);
+  await suggest({ people_status: { [pid]: { status: "verified" } } }, editor);
+  assert.equal((await person()).status, "verified");
+  assert.equal((await person()).statusNote, note);
+  const closed = await call("PATCH", `/api/findings/${id}`, { as: EDITOR, body: { tree: "all", status: "resolved", note } });
+  assert.equal(closed.status, 200);
+  assert.equal((await call("PATCH", `/api/findings/${id}`, { as: editor, body: { tree: "all", status: "open" } })).status, 403);
+  const overwrite = await edit({ resolves: [id], ops: [{ op: "event.add", entity: "person", id: pid, event: { type: "Occupation", value: "Replacement" } }] }, editor);
+  assert.equal(overwrite.status, 403);
+  assert.equal((await read(EDITOR)).resolution.note, note);
+});
+
+test("undo cannot overwrite a finding decision made while the edit is being reverted", async (t) => {
+  const f = (await tree()).research.findings.find((item) => item.person && !item.resolution);
+  const fix = await edit({ resolves: [f.id], ops: [{ op: "event.add", entity: "person", id: f.person, event: { type: "Occupation", value: "Concurrent example" } }] });
+  assert.equal(fix.status, 200);
+  const batch = env.DB.batch.bind(env.DB);
+  t.mock.method(env.DB, "batch", async (statements) => {
+    if (statements.some((s) => /UPDATE findings SET/.test(s.sql))) {
+      await env.DB.prepare("UPDATE findings SET version = version + 1, data = json_set(data, '$.resolution.note', 'New decision') WHERE id = ?").bind(f.id).run();
+    }
+    return batch(statements);
+  });
+  const undone = await call("POST", `/api/changes/${fix.data.batch}/revert?tree=all`, { as: EDITOR });
+  assert.equal(undone.status, 409);
+  const note = await env.DB.prepare("SELECT json_extract(data, '$.resolution.note') AS note FROM findings WHERE id = ?").bind(f.id).first("note");
+  assert.equal(note, "New decision");
+});
+
 test("research findings may carry structured targets and proposed edits, but not a resolution", async () => {
   const { validateBatch } = await import("../worker/research.js");
   const base = { person: pid, kind: "correction", confidence: "high", finding: "Register says 3 Mar 1931", sources: [{ title: "Register", note: "entry 7" }] };

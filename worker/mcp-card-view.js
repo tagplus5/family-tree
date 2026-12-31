@@ -1,7 +1,7 @@
 // Static MCP App resource. The host supplies the tool result over the MCP Apps bridge.
-import { S } from "../strings/index.ts";
+import { api } from "../strings/en/api.ts";
 
-const L = S.api.mcp.cards;
+const L = api.mcp.cards;
 
 // Keep the sandbox script self-contained when Wrangler bundles the Worker.
 const cardScript = String.raw`

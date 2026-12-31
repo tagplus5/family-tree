@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useData } from "../../data";
-import { PersonLink, isUnknown, useTitle, years } from "../../lib";
-import { mentionsFor, storiesFor, STATUS_LABEL } from "../../tree";
+import { PersonLink, isUnknown, useTitle } from "../../lib";
+import { mentionsFor, storiesFor } from "../../tree";
+import { useLabels, useStrings } from "../../i18n";
+import { formatDate } from "../../../../strings/format.ts";
 import { BranchChip, Finding, Issue, StatusBadge, useBranchStyle } from "../../ui";
 import { StoryCard } from "../Stories";
 import { NotFound } from "../NotFound";
@@ -18,9 +20,6 @@ import { Photos } from "./Photos";
 import { PlacesCard } from "./PlacesCard";
 import { Todos } from "./Todos";
 import { Work } from "./Work";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.person.page;
 
 export function Person() {
   const { id = "" } = useParams();
@@ -31,6 +30,8 @@ export function Person() {
 }
 
 function MiniPedigree() {
+  const T = useStrings().person.page;
+  const { years } = useLabels();
   const { D } = useData();
   const { id } = usePerson();
   const bstyle = useBranchStyle();
@@ -50,25 +51,28 @@ function MiniPedigree() {
 }
 
 function Profile() {
+  const S = useStrings();
+  const T = S.person.page;
   const { ai, api } = useData();
   const { id, p } = usePerson();
-  const [btn, setBtn] = useState<{ busy: boolean; text?: string }>({ busy: false });
+  const [status, setStatus] = useState<"idle" | "saving" | "queued">("idle");
   if (!p.profile && !(ai && !p.private)) return null;
   return (
     <section className="card profile" style={{ marginBottom: 20 }}><h2>{T.profile.title}</h2>
-      {p.profile ? <><p className="prose">{p.profile.text}</p><p className="small muted">{T.profile.written(p.profile.generated_at.slice(0, 10))}</p></>
+      {p.profile ? <><p className="prose">{p.profile.text}</p><p className="small muted">{T.profile.written(formatDate(S.locale, p.profile.generated_at))}</p></>
         : <p className="small muted">{T.profile.none}</p>}
-      {ai && !p.private && <button className="btn" id="profile-refresh" disabled={btn.busy} onClick={async () => {
-        setBtn({ busy: true });
-        try { await api("POST", `profiles/${encodeURIComponent(id)}/refresh`); setBtn({ busy: true, text: T.profile.queued }); }
-        catch (e: any) { alert(e.message); setBtn({ busy: false }); }
-      }}>{btn.text || (p.profile ? T.profile.rewrite : T.profile.write)}</button>}
+      {ai && !p.private && <button className="btn" id="profile-refresh" disabled={status !== "idle"} onClick={async () => {
+        setStatus("saving");
+        try { await api("POST", `profiles/${encodeURIComponent(id)}/refresh`); setStatus("queued"); }
+        catch (e: any) { alert(e.message); setStatus("idle"); }
+      }}>{status === "queued" ? T.profile.queued : p.profile ? T.profile.rewrite : T.profile.write}</button>}
     </section>
   );
 }
 
 const ACTIONABLE = ["conflict", "correction", "data-error", "new-fact"];
 function Research() {
+  const T = useStrings().person.page;
   const { D, live } = useData();
   const { id, p } = usePerson();
   const findings = ((D.research as any).findings || []).filter((f: any) => f.person === id);
@@ -94,6 +98,8 @@ function Research() {
 }
 
 function PersonPage() {
+  const T = useStrings().person.page;
+  const { STATUS_LABEL } = useLabels();
   const { D, live } = useData();
   const { id, p } = usePerson();
   const bstyle = useBranchStyle();
@@ -114,7 +120,7 @@ function PersonPage() {
         </div>
       </div>
       {dup.length > 0 && <div className="callout err"><b>{T.duplicate.title}</b> {T.duplicate.before} {dup.map((d, i) => <span key={d}>{i > 0 && ", "}<PersonLink id={d} /></span>)}{T.duplicate.after}</div>}
-      {p.statusNote && <div className={`callout ${p.status === "verified" ? "ok" : p.status === "disputed" ? "err" : ""}`}><b>{STATUS_LABEL[p.status!]}:</b> {p.statusNote}</div>}
+      {p.statusNote && <div className={`callout ${p.status === "verified" ? "ok" : p.status === "disputed" ? "err" : ""}`}><b>{STATUS_LABEL[p.status] || p.status}:</b> {p.statusNote}</div>}
       {/* Side cards and the main column are siblings so a phone can put the photos near the top and the attachments
           after the main content (styles.css, .person-layout). */}
       <div className="person-layout">
@@ -128,13 +134,13 @@ function PersonPage() {
           {mentions.length > 0 && <p className="small story-mentions" style={{ margin: "0 0 20px" }}><span className="muted">{stories.length ? T.alsoMentionedIn : T.mentionedIn}</span>{" "}
             {mentions.map((s, i) => <span key={s.slug}>{i > 0 && " · "}<Link to={`/story/${s.slug}`}>{s.title}</Link>{s.era && <> <span className="muted">({s.era})</span></>}</span>)}</p>}
           <Profile />
-          {live && <Graph />}
+          {D.me && <Graph />}
           <LifeEvents />
           {!p.private && (D.scope?.view.research !== false) && <Research />}
           <Sources />
         </div>
       </div>
-      {live && !p.private && <Work />}
+      {D.me && !p.private && <Work />}
     </div>
   );
 }

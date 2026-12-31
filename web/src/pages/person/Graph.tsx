@@ -4,12 +4,10 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useData } from "../../data";
+import { useLabels, useStrings } from "../../i18n";
 import { isUnknown } from "../../lib";
 import { edgePath, familyLayout, FH, FW, rels } from "../../familyLayout";
 import { usePerson } from "./context";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.person.graph;
 
 const W = FW, H = FH;
 const edgeKey = (a: string, b: string) => [a, b].sort().join("~");
@@ -23,8 +21,9 @@ function loadView() {
 
 /** Pedigree completeness and connectedness: graph facts worth seeing at a glance. */
 function Insights({ id }: { id: string }) {
+  const T = useStrings().person.graph;
   const { D } = useData();
-  const { parents, children, spouses } = rels(D);
+  const { parents } = rels(D);
   const P = D.people;
   const gens: { g: number; found: number; possible: number }[] = [];
   let row = [id];
@@ -33,19 +32,30 @@ function Insights({ id }: { id: string }) {
     gens.push({ g, found: new Set(row).size, possible: 2 ** g });
     if (!row.length) break;
   }
-  const seen = new Set([id]), q = [id];
-  while (q.length) { const x = q.shift()!; for (const y of [...parents(x), ...children(x), ...spouses(x)]) if (!seen.has(y)) { seen.add(y); q.push(y); } }
-  const total = Object.values(P).filter((p) => !isUnknown(p)).length;
+  // Visit each visible family once, including siblings whose parents are not in the view.
+  const seen = new Set([id]), families = new Set<string>();
+  for (const x of seen) {
+    for (const fid of [...P[x].famc, ...P[x].fams]) {
+      const f = D.families[fid];
+      if (!f || families.has(fid)) continue;
+      families.add(fid);
+      for (const y of [f.husband, f.wife, ...f.children]) if (y && P[y]) seen.add(y);
+    }
+  }
+  const others = Object.values(P).filter((p) => p.id !== id && !isUnknown(p));
+  const total = others.length, linked = others.filter((p) => seen.has(p.id)).length;
   const names = T.ancestors;
   return (
     <p className="small graph-stats">
       {gens.filter((x) => x.possible).map((x, i) => <Fragment key={x.g}>{i > 0 && " · "}<span title={T.recorded(names[x.g - 1])}>{T.found(x.found, x.possible, names[x.g - 1])}</span></Fragment>)/* the " · " stays outside the no-wrap spans, so the line can break there */}<br />
-      {T.connected(seen.size - 1, total - 1)}{seen.size < total && <> <span className="muted">{T.notLinked(total - seen.size, P[id].given || P[id].name)}</span></>}.
+      {T.connected(linked, total)}{linked < total && <> <span className="muted">{T.notLinked(total - linked, P[id].given || P[id].name)}</span></>}.
     </p>
   );
 }
 
 export function Graph() {
+  const T = useStrings().person.graph;
+  const { STATUS_LABEL, years } = useLabels();
   const { D } = useData();
   const { id, path, setPath } = usePerson();
   const P = D.people;
@@ -58,25 +68,25 @@ export function Graph() {
   const pathEdges = useMemo(() => new Set<string>(path && path.found ? path.steps.map((s: any) => edgeKey(s.from, s.to)) : []), [path]);
 
   // widen the view so a newly highlighted path fits, within limits
-  useEffect(() => {
-    if (!path || !path.found) return;
+  const pathDepth = useMemo(() => {
     const depthUp = (x: string) => { // how many generations above `id` this person sits, if they're a direct ancestor
       let row = [id];
       for (let g = 1; g <= 4; g++) { row = row.flatMap(R.parents); if (row.includes(x)) return g; }
       return 0;
     };
-    setSt((cur) => ({ ...cur, up: Math.min(4, Math.max(cur.up, ...[...pathSet].map(depthUp))) }));
-  }, [path, pathSet, id, R]);
+    return Math.max(0, ...[...pathSet].map(depthUp));
+  }, [pathSet, id, R]);
+  useEffect(() => {
+    if (pathDepth) setSt((cur) => cur.up < pathDepth ? { ...cur, up: pathDepth } : cur);
+  }, [path, pathDepth]);
 
   const { placed, pos, edges, width, height } = useMemo(() => familyLayout(D, R, id, st, pathSet), [D, R, id, st, pathSet]);
 
-  // keep the focus person in view
-  const wrap = useRef<HTMLDivElement>(null), focus = useRef<SVGAElement>(null);
+  // Recenter only when the layout moves the person, keeping the scroll position through language changes.
+  const wrap = useRef<HTMLDivElement>(null), center = pos.get(id)!.x + W / 2;
   useLayoutEffect(() => {
-    if (!wrap.current || !focus.current) return;
-    const r = focus.current.getBBox();
-    wrap.current.scrollLeft = Math.max(0, r.x + r.width / 2 - wrap.current.clientWidth / 2);
-  }, [width, placed]);
+    if (wrap.current) wrap.current.scrollLeft = Math.max(0, center - wrap.current.clientWidth / 2);
+  }, [width, center]);
 
   const opt = (n: number) => Array.from({ length: n + 1 }, (_, i) => <option key={i} value={i}>{i}</option>);
   return (
@@ -97,13 +107,19 @@ export function Graph() {
             const k = `${e.kind}-${e.a}-${e.b}`;
             return <path key={k} className={`g-edge g-${e.kind}${on ? " on" : ""}`} d={edgePath(A, B, e.kind)} />;
           })}
+          {path?.steps?.map(({ from, to, rel }: { from: string; to: string; rel: string }) => {
+            if (!["brother", "sister", "sibling"].includes(rel)) return null;
+            const a = pos.get(from), b = pos.get(to);
+            if (!a || !b || a.y !== b.y) return null;
+            return <path key={edgeKey(from, to)} className="g-edge g-sibling on" d={`M${a.x + W / 2},${a.y}v-6H${b.x + W / 2}v6`} />;
+          })}
           {[...placed].map((x) => {
             const p: any = P[x], { x: nx, y: ny } = pos.get(x)!;
-            const yrs = p.living ? T.living : [p.birth && p.birth.year, p.death && p.death.year].some(Boolean) ? `${(p.birth && p.birth.year) || "?"}–${(p.death && p.death.year) || "?"}` : "";
+            const yrs = p.living ? T.living : years(p);
             const cls = ["g-node", x === id ? "focus" : "", pathSet.has(x) ? "on" : "", p.status === "verified" ? "verified" : ""].filter(Boolean).join(" ");
             return (
-              <Link key={x} to={`/person/${x}`} className={cls} style={{ ["--bc" as any]: `var(--b-${p.branch || "other"}, var(--muted))` }} ref={x === id ? (focus as any) : undefined}>
-                <title>{`${p.name}${p.relation ? ` · ${p.relation}` : ""}${yrs ? ` · ${yrs}` : ""}${p.status ? ` · ${p.status}` : ""}`}</title>
+              <Link key={x} to={`/person/${x}`} className={cls} style={{ ["--bc" as any]: `var(--b-${p.branch || "other"}, var(--muted))` }}>
+                <title>{`${p.name}${p.relation ? ` · ${p.relation}` : ""}${yrs ? ` · ${yrs}` : ""}${p.status ? ` · ${STATUS_LABEL[p.status] || p.status}` : ""}`}</title>
                 <rect x={nx} y={ny} width={W} height={H} rx={9} /><rect className="g-band" x={nx} y={ny} width={5} height={H} rx={2} />
                 <text x={nx + 13} y={ny + 21} className="g-name">{clip(p.name, 21)}</text>
                 <text x={nx + 13} y={ny + 39} className="g-sub">{clip([yrs, x !== id && p.relation].filter(Boolean).join(" · "), 25)}</text>

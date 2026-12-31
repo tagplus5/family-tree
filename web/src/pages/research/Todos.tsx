@@ -3,25 +3,34 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useData } from "../../data";
+import { useStrings } from "../../i18n";
 import { isUnknown, PersonLink } from "../../lib";
 import { Linkify, useWho } from "../../ui";
-import { S } from "../../../../strings/index.ts";
+import { formatDate } from "../../../../strings/format.ts";
 
-const T = S.research.todos;
-export const STATUS_TXT: Record<string, string> = T.status;
-const FILTERS: [string, string][] = (["active", "mine", "unassigned", "needs_review", "done", "all"] as const).map((k) => [k, T.filters[k]]);
+const FILTERS = ["active", "mine", "unassigned", "needs_review", "done", "all"] as const;
 const QUERY: Record<string, string> = { active: "status=active", mine: "assignee=me&status=active", unassigned: "assignee=unassigned&status=open", needs_review: "status=needs_review", done: "status=done,wont_do", all: "" };
 /** The id in "Name (I12)", as the person pickers fill it. */
 export const pickId = (v: string) => (String(v || "").match(/\(([^)]+)\)\s*$/) || [])[1];
 
 function History({ t, events, onComment }: { t: any; events: any[]; onComment: (text: string) => void }) {
+  const S = useStrings(), T = S.research.todos;
+  const STATUS_TXT: Record<string, string> = T.status;
   const who = useWho();
+  const kinds: Record<string, string> = T.history.events;
   const [c, setC] = useState("");
   return (
     <tr className="td-hist"><td colSpan={6} className="small">
-      {events.map((e, i) => (
-        <div key={i}>{e.at.slice(0, 16).replace("T", " ")} · {who(e.actor)} · {e.kind} {e.data.text || e.data.outcome || (e.data.to !== undefined ? T.history.assignedTo(e.data.to || T.history.unassigned) : "") || (e.data.proposal ? T.history.suggestion(e.data.proposal) : "")}</div>
-      ))}
+      {events.map((e, i) => {
+        const d = e.data;
+        const to = e.kind === "status" ? STATUS_TXT[d.to] || d.to
+          : e.kind === "edited" && d.field === "priority" ? S.common.priority[d.to] || d.to
+          : e.kind === "assigned" ? (d.to ? who(d.to) : T.history.unassigned) : d.to;
+        const detail = d.text || d.outcome || (to ? T.history.assignedTo(to) : "");
+        const label = e.kind === "proposal" && d.proposal ? T.history.suggestion(d.proposal)
+          : e.kind === "edited" && d.field ? S.common.fields[d.field] || d.field : kinds[e.kind] || e.kind;
+        return <div key={i}>{formatDate(S.locale, e.at, true)} · {who(e.actor)} · {label} {detail}</div>;
+      })}
       <form className="filters" style={{ marginTop: 6 }} onSubmit={(ev) => { ev.preventDefault(); onComment(c); }} data-todo={t.id}>
         <input name="c" placeholder={T.history.commentPlaceholder} style={{ flex: 1 }} value={c} onChange={(e) => setC(e.target.value)} />
         <button className="btn">{T.history.comment}</button>
@@ -32,6 +41,8 @@ function History({ t, events, onComment }: { t: any; events: any[]; onComment: (
 
 export function Todos() {
   const { D, api, editor, ai, people } = useData();
+  const S = useStrings(), T = S.research.todos;
+  const STATUS_TXT: Record<string, string> = T.status;
   const who = useWho();
   const me = D.me || null;
   const section = useSearchParams()[0].get("section");
@@ -101,11 +112,11 @@ export function Todos() {
     const mine = !!me && t.assignee === me.principal;
     const statuses = editor ? Object.keys(STATUS_TXT) : mine ? ["open", "in_progress", "needs_review"] : [];
     const status = statuses.length && !(statuses.indexOf(t.status) < 0 && !editor)
-      ? <select data-status={t.id} defaultValue={t.status} onChange={(e: ChangeEvent<HTMLSelectElement>) => act("status", t, e.target)}>{statuses.map((x) => <option key={x} value={x}>{STATUS_TXT[x]}</option>)}</select>
-      : <span className={`badge st-${t.status === "done" ? "verified" : t.status === "needs_review" ? "partly-verified" : "unverified"}`}>{STATUS_TXT[t.status]}</span>;
+      ? <select data-status={t.id} aria-label={T.head.status} defaultValue={t.status} onChange={(e: ChangeEvent<HTMLSelectElement>) => act("status", t, e.target)}>{statuses.map((x) => <option key={x} value={x}>{STATUS_TXT[x]}</option>)}</select>
+      : <span className={`badge st-${t.status === "done" ? "verified" : t.status === "needs_review" ? "partly-verified" : "unverified"}`}>{STATUS_TXT[t.status] || t.status}</span>;
     const isPrivate = t.person && D.people[t.person] && D.people[t.person].private;
     return (
-      <tr id={`td-${t.id}`}><td className={`prio-${t.priority}`}>{t.priority}</td><td>{t.person && D.people[t.person] ? <PersonLink id={t.person} /> : "—"}</td>
+      <tr id={`td-${t.id}`}><td className={`prio-${t.priority}`}>{S.common.priority[t.priority] || t.priority}</td><td>{t.person && D.people[t.person] ? <PersonLink id={t.person} /> : "—"}</td>
         <td>{t.task}{t.where && <><br /><span className="small muted"><Linkify text={t.where} /></span></>}{t.outcome && <><br /><span className="small"><b>{T.outcome}</b> {t.outcome}</span></>}</td>
         <td>{status}</td><td className="small">{who(t.assignee)}</td>
         <td><div className="btn-row">
@@ -121,7 +132,7 @@ export function Todos() {
   return (
     <>
       <div className="filters" id="td-filters">
-        {FILTERS.map(([k, l]) => <button key={k} className={`btn${k === filter ? " primary" : ""}`} data-f={k} onClick={() => (k === filter ? load() : setFilter(k))}>{l}</button>)}
+        {FILTERS.map((k) => <button key={k} className={`btn${k === filter ? " primary" : ""}`} data-f={k} onClick={() => (k === filter ? load() : setFilter(k))}>{T.filters[k]}</button>)}
         <button className="btn" id="td-new" style={{ marginLeft: "auto" }} onClick={() => setFormOpen((x) => !x)}>{T.newTodo}</button>
       </div>
       <form id="td-form" className="card" hidden={!formOpen} style={{ marginBottom: 16 }} onSubmit={add}><div className="filters">
@@ -129,7 +140,7 @@ export function Todos() {
         <input name="person" list="td-people" placeholder={T.form.person} style={{ flex: 1, minWidth: 180 }} />
         <datalist id="td-people">{people.filter((p) => !isUnknown(p)).map((p) => <option key={p.id} value={`${p.name} (${p.id})`} />)}</datalist>
         <input name="where" placeholder={T.form.where} style={{ flex: 1, minWidth: 180 }} />
-        <select name="priority" defaultValue="medium"><option value="high">{T.form.priority.high}</option><option value="medium">{T.form.priority.medium}</option><option value="low">{T.form.priority.low}</option></select>
+        <select name="priority" aria-label={T.head.priority} defaultValue="medium"><option value="high">{T.form.priority.high}</option><option value="medium">{T.form.priority.medium}</option><option value="low">{T.form.priority.low}</option></select>
         <label className="small"><input type="checkbox" name="mine" defaultChecked /> {T.form.assignToMe}</label>
         <button className="btn primary">{T.form.add}</button></div></form>
       <div id="td-out">

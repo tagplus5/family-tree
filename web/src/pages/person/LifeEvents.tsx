@@ -4,52 +4,42 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { store, useData } from "../../data";
 import { familyEvents } from "../../familyEvents";
-import { PersonLink, norm } from "../../lib";
+import { PersonLink } from "../../lib";
 import { CitationFields, Cite, citeLabel, fillCitation, readCitation, SourceLink } from "../../ops";
-import { ago, apidLink, eventLabel, spousesOf } from "../../tree";
+import { apidLink, spousesOf } from "../../tree";
+import { useLabels, useStrings, type SiteStrings } from "../../i18n";
 import { Linkify, useBranchStyle, useWho } from "../../ui";
 import type { Tree } from "../../types";
 import { usePerson } from "./context";
 import { placeIndex } from "../../places";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.person.lifeEvents;
+import { formatDate } from "../../../../strings/format.ts";
 
 interface Item { e: any; sort?: number | null; kind: "own" | "fam" | "kin" | "ctx" }
 
 /** The timeline items and the footnotes they cite (numbered in the order they first appear, then the person's own). */
-export function buildTimeline(D: Tree, id: string) {
+export function buildTimeline(D: Tree, id: string, S: SiteStrings) {
   const p = D.people[id] as any, R = D.research as any;
   const spouses = spousesOf(D, id);
   const items: Item[] = [];
   p.events.forEach((e: any) => items.push({ e, sort: e.sort, kind: "own" }));
   spouses.forEach(({ fam, spouse }) => (fam.events || []).forEach((e) => items.push({ e: { ...e, withWho: spouse }, sort: e.sort, kind: "fam" })));
   // close family's births, deaths and marriages in the person's lifetime (after their own events on the same date: the sort is stable)
-  familyEvents(D, id).forEach((fe) => items.push({ e: { type: fe.label, dateDisplay: fe.dateDisplay, place: fe.place, who: fe.who, partner: fe.partner }, sort: fe.sort, kind: "kin" }));
+  familyEvents(D, id, S.person.familyEvents).forEach((fe) => items.push({ e: { type: fe.label, dateDisplay: fe.dateDisplay, place: fe.place, who: fe.who, partner: fe.partner }, sort: fe.sort, kind: "kin" }));
   const by = p.birth && p.birth.year, dy = (p.death && p.death.year) || (p.living ? new Date().getFullYear() : by && by + 80);
   (R.context || []).forEach((c: any) => {
     if (by && dy && c.year >= by && c.year <= dy && (!c.branches || c.branches.includes(p.branch)) && (!c.places || p.events.some((e: any) => c.places.includes(e.placeKey))))
       items.push({ e: { type: "ctx", text: c.title }, sort: c.year * 10000 + 615, kind: "ctx" });
   });
   items.sort((a, b) => (a.sort || 99999999) - (b.sort || 99999999));
-  // drop repeats: an undated event that duplicates a dated one (same type & place), or a vaguer copy of the same event in the same year
-  const kept: Item[] = [];
-  items.forEach((it) => {
-    const e = it.e;
-    if (it.kind === "ctx" || it.kind === "kin" || e.misfiled) return kept.push(it);
-    const pl = (x?: string) => norm((x || "").split(",")[0]);
-    const dupe = kept.find((k) => k.kind === it.kind && k.e.type === e.type && (!e.place || !k.e.place || pl(k.e.place) === pl(e.place)) && (k.e.withWho || null) === (e.withWho || null) &&
-      (!it.sort || (k.sort && Math.floor(k.sort / 10000) === Math.floor(it.sort / 10000) && (e.type === "Marriage" || e.type === "Birth" || e.type === "Death"))));
-    if (dupe) { dupe.e = { ...dupe.e, citations: (dupe.e.citations || []).concat(e.citations || []) }; return; }
-    kept.push(it);
-  });
+  // Sort keys are estimates. Each recorded fact keeps its own link, citations and review.
   const notes: any[] = [], noteIdx = new Map<string, number>();
   const cite = (c: any) => {
-    const key = [c.source, c.title, c.url, c.page].map((x) => x || "").join("|");
+    // Different extracts and evidence assessments can refer to the same page.
+    const key = JSON.stringify(c);
     if (!noteIdx.has(key)) { notes.push(c); noteIdx.set(key, notes.length); }
     return noteIdx.get(key)!;
   };
-  const rows = kept.map((it) => ({ ...it, cites: it.kind === "ctx" ? [] : (it.e.citations || []).map(cite) }));
+  const rows = items.map((it) => ({ ...it, cites: it.kind === "ctx" ? [] : (it.e.citations || []).map(cite) }));
   (p.citations || []).forEach(cite);
   return { rows, notes };
 }
@@ -59,22 +49,28 @@ function FnLink({ n }: { n: number }) {
 }
 
 export function FactBadge({ r }: { r?: any }) {
+  const S = useStrings(), T = S.person.lifeEvents;
+  const { STATUS_LABEL } = useLabels();
+  const who = useWho();
   if (!r || !r.status || r.status === "unverified") return null;
-  const tip = T.badgeTip(r.status, r.by || "?", (r.at || "").slice(0, 10), r.note, (r.evidence || []).length);
-  return <>{" "}<span className={`badge st-${r.status === "verified" ? "verified" : "disputed"}`} title={tip}>{r.status}</span></>;
+  const status = STATUS_LABEL[r.status] || r.status;
+  const tip = T.badgeTip(status, r.by ? who(r.by) : "?", formatDate(S.locale, r.at), r.note, (r.evidence || []).length);
+  return <>{" "}<span className={`badge st-${r.status === "verified" ? "verified" : "disputed"}`} title={tip}>{status}</span></>;
 }
 
 /** Set to "0" (per browser) when the viewer turns family events off; they're on by default. */
 const KIN_KEY = "lifeEvents:family";
 
 export function LifeEvents() {
+  const S = useStrings(), T = S.person.lifeEvents;
+  const { eventLabel } = useLabels();
   const { D, live, people } = useData();
   const { id, p } = usePerson();
   const bstyle = useBranchStyle();
-  const { byText } = placeIndex(D as any, people as any);
+  const { byText } = placeIndex(D as any, people as any, S.locale);
   const placeKeyOf = (e: any) => (e.placeKey && (D as any).places?.[e.placeKey] ? e.placeKey : byText.get(e.place)) || null;
   const [showKin, setShowKin] = useState(() => store.get(KIN_KEY) !== "0");
-  const all = buildTimeline(D, id).rows;
+  const all = buildTimeline(D, id, S).rows;
   const hasKin = all.some((r) => r.kind === "kin");
   const rows = showKin ? all : all.filter((r) => r.kind !== "kin");
   // #/person/I5?fact=e3 (e.g. from a source's page) points at one fact
@@ -95,7 +91,7 @@ export function LifeEvents() {
             const { e, kind } = it;
             if (kind === "ctx") return <li className="ctx" key={i}><div className="t-date">{String(it.sort).slice(0, 4)}</div><span className="t-dot"></span><div className="t-body">{e.text}</div></li>;
             let what: ReactNode = <><b>{eventLabel(e)}</b>{e.value && e.type !== "Residence" ? ` — ${e.value}` : ""}</>;
-            if (kind === "fam") what = <><b>{e.type === "Marriage" ? T.married : e.type}</b>{e.withWho ? <> <PersonLink id={e.withWho} /></> : null}</>;
+            if (kind === "fam") what = <><b>{e.type === "Marriage" ? (e.withWho ? T.marriedWith : T.married) : S.common.eventTypes[e.type] || e.type}</b>{e.withWho ? <> <PersonLink id={e.withWho} /></> : null}</>;
             if (kind === "kin") what = <><b>{e.type}{e.who ? ":" : ""}</b>{e.who && <> <PersonLink id={e.who} /></>}{e.partner && <> {T.to} <PersonLink id={e.partner} /></>}</>;
             const own = kind === "own" && e.fid;
             return (
@@ -120,6 +116,7 @@ export function LifeEvents() {
 
 /** "n of m facts verified" for the header (live only). */
 export function FactsChip() {
+  const T = useStrings().person.lifeEvents;
   const { p } = usePerson();
   const own = (p.events || []).filter((e: any) => e.fid);
   if (!own.length) return null;
@@ -128,7 +125,9 @@ export function FactsChip() {
 }
 
 function FactTools({ fid }: { fid: string }) {
+  const T = useStrings().person.lifeEvents;
   const { p, verify, setVerify } = usePerson();
+  const showNotes = useData().D.scope?.view.notes !== false;
   const [prov, setProv] = useState(false);
   const e = (p.events || []).find((x: any) => x.fid === fid);
   if (!e) return null;
@@ -136,7 +135,7 @@ function FactTools({ fid }: { fid: string }) {
   return (
     <>
       <FactBadge r={e.review} />{" "}
-      <button className="linklike fact-verify" data-fid={fid} onClick={() => setVerify({ fid, at: "fact", preset: {} })}>{e.review && e.review.status !== "unverified" ? T.review : T.verify}</button>{" "}
+      {showNotes && <button className="linklike fact-verify" data-fid={fid} onClick={() => setVerify({ fid, at: "fact", preset: {} })}>{e.review && e.review.status !== "unverified" ? T.review : T.verify}</button>}{" "}
       <button className="linklike fact-prov" data-fid={fid} onClick={() => setProv((x) => !x)}>{T.history}</button>
       {open && <VerifyForm e={e} preset={verify!.preset} />}
       {prov && <Provenance fid={fid} />}
@@ -144,10 +143,9 @@ function FactTools({ fid }: { fid: string }) {
   );
 }
 
-const KIND: Record<string, string> = T.provenance.kinds;
-
 /** One fact's chain (PROV-O, from /api/prov): each change to it, who made it (and on whose behalf), why, from which sources. */
 function Provenance({ fid }: { fid: string }) {
+  const S = useStrings(), T = S.person.lifeEvents;
   const { tree } = useData();
   const { id, provCache } = usePerson();
   const who = useWho();
@@ -158,7 +156,7 @@ function Provenance({ fid }: { fid: string }) {
     (async () => {
       try {
         if (!provCache.current || provCache.current.id !== id) {
-          const r = await fetch(href, { credentials: "same-origin" });
+          const r = await fetch(href, { credentials: "same-origin", headers: { "X-UI-Locale": S.locale } });
           if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || T.provenance.serverAnswered(r.status));
           provCache.current = { id, doc: await r.json() };
         }
@@ -179,7 +177,7 @@ function Provenance({ fid }: { fid: string }) {
       } catch (e: any) { if (live) setState({ error: e.message }); }
     })();
     return () => { live = false; };
-  }, [id, fid, href, provCache]);
+  }, [id, fid, href, provCache, S.locale, T]);
   return (
     <div className="card sub prov-panel small">
       {state.error ? state.error : !state.steps ? T.provenance.loading : state.steps.length ? <>
@@ -187,8 +185,8 @@ function Provenance({ fid }: { fid: string }) {
         <ol className="prov-steps">{state.steps.map((s, i) => {
           const pages = s.run ? (s.run["prov:used"] || []).length : 0;
           return (
-            <li key={i}><span className="muted">{s.at.slice(0, 16).replace("T", " ")} · {who(s.who)}{s.behalf ? T.provenance.onBehalfOf(who(s.behalf)) : ""}</span> {KIND[s.kind] || T.provenance.changed}: <b>{s.change}</b>{s.reason ? ` — ${s.reason}` : ""}
-              {s.sugg && <div>{T.provenance.from} <Link to="/research/queue">{s.sugg["rdfs:label"]}</Link> {T.provenance.by} {who(s.author)}{s.run ? T.provenance.byAgent(who(s.onBehalf), pages) : ""}</div>}
+            <li key={i}><span className="muted">{formatDate(S.locale, s.at, true)} · {who(s.who)}{s.behalf ? T.provenance.onBehalfOf(who(s.behalf)) : ""}</span> {T.provenance.kinds[s.kind] || T.provenance.changed}: <b>{S.common.fields[s.change] || s.change}</b>{s.reason ? ` — ${s.reason}` : ""}
+              {s.sugg && <div>{T.provenance.from} <Link to="/research/queue">{S.person.work.suggestions([s.sugg["@id"].split("/").pop()])}</Link> {T.provenance.by} {who(s.author)}{s.run ? T.provenance.byAgent(who(s.onBehalf), pages) : ""}</div>}
               {s.sources.length > 0 && <div>{T.provenance.evidence} {s.sources.map((x: any, j: number) => <span key={j}>{j > 0 && "; "}{x["ft:url"] ? <a href={x["ft:url"]} target="_blank" rel="noopener">{x["rdfs:label"] || x["ft:url"]}</a> : x["rdfs:label"] || ""}</span>)}</div>}
             </li>
           );
@@ -201,8 +199,9 @@ function Provenance({ fid }: { fid: string }) {
 
 /** Review one fact: a conclusion, the evidence (sources already cited, or a new one), and a note. Queues fact.review. */
 export function VerifyForm({ e, preset }: { e: any; preset: any }) {
-  const { D } = useData();
-  const { editor } = useData();
+  const S = useStrings(), T = S.person.lifeEvents;
+  const { ago, STATUS_LABEL } = useLabels();
+  const { D, editor } = useData();
   const { id, queue, setVerify } = usePerson();
   const who = useWho();
   const ref = useRef<HTMLFormElement>(null);
@@ -212,7 +211,7 @@ export function VerifyForm({ e, preset }: { e: any; preset: any }) {
     const form = ref.current!;
     if (preset.citation) fillCitation(D, form, "n", preset.citation);
     form.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [preset, D]);
+  }, [preset]); // A translated tree must not overwrite edits to the prefilled citation.
   return (
     <form ref={ref} className="card sub verify-form" onSubmit={(ev) => {
       ev.preventDefault();
@@ -220,7 +219,7 @@ export function VerifyForm({ e, preset }: { e: any; preset: any }) {
       try {
         const status = (form.querySelector("input[name=status]:checked") as HTMLInputElement).value;
         const evidence: any[] = [...form.querySelectorAll<HTMLInputElement>("input[name=ev]:checked")].map((x) => ({ index: +x.value }));
-        const nc = readCitation(form, "n");
+        const nc = readCitation(form, "n", S);
         if (nc) evidence.push(nc);
         const note = (form.elements.namedItem("note") as HTMLTextAreaElement).value.trim();
         if (status === "verified" && !evidence.length) throw new Error(T.verifyForm.noEvidence);
@@ -230,8 +229,8 @@ export function VerifyForm({ e, preset }: { e: any; preset: any }) {
         setVerify(null);
       } catch (err: any) { alert(err.message); }
     }}>
-      <div className="small"><b>{T.verifyForm.title([e.type, e.dateDisplay || e.date, e.place].filter(Boolean).join(", "))}</b>
-        {r.status && <span className="muted">{T.verifyForm.currently(r.status)}{r.by ? T.verifyForm.by(who(r.by), ago(r.at)) : ""}</span>}</div>
+      <div className="small"><b>{T.verifyForm.title([S.common.eventTypes[e.type] || e.type, e.dateDisplay || e.date, e.place].filter(Boolean).join(", "))}</b>
+        {r.status && <span className="muted">{T.verifyForm.currently(STATUS_LABEL[r.status] || r.status)}{r.by ? T.verifyForm.by(who(r.by), ago(r.at)) : ""}</span>}</div>
       <div className="filters" role="radiogroup" aria-label={T.verifyForm.conclusion}>
         {[["verified", T.verifyForm.conclusions.verified], ["disputed", T.verifyForm.conclusions.disputed], ["unverified", T.verifyForm.conclusions.unverified]].map(([v, l]) => (
           <label className="small" key={v}><input type="radio" name="status" value={v} defaultChecked={(preset.status || r.status || "verified") === v} /> {l}</label>
@@ -250,9 +249,10 @@ export function VerifyForm({ e, preset }: { e: any; preset: any }) {
 
 /** The numbered sources the page's footnotes point at. */
 export function Sources() {
+  const S = useStrings(), T = S.person.lifeEvents;
   const { D } = useData();
   const { id } = usePerson();
-  const { notes } = buildTimeline(D, id);
+  const { notes } = buildTimeline(D, id, S);
   const SRC = D.sources as any;
   return (
     <section className="card" style={{ marginTop: 20 }}>
@@ -261,8 +261,8 @@ export function Sources() {
         <ol className="sources-list">{notes.map((c, i) => {
           const s = SRC[c.source] || {};
           const url = apidLink(c.apid);
-          const title = c.personal ? citeLabel(D, c) : s.title || c.title || c.source || c.url || T.sources.source;
-          const ev = [c.source_type && T.sources.types[c.source_type], c.information && T.sources.information(c.information), c.evidence && T.sources.evidence(c.evidence), c.quality != null && T.sources.quality(c.quality), !c.personal && c.accessed && T.sources.viewed(c.accessed)].filter(Boolean);
+          const title = c.personal ? citeLabel(D, c, S) : s.title || c.title || c.source || c.url || T.sources.source;
+          const ev = [c.source_type && (T.sources.types[c.source_type] || c.source_type), c.information && T.sources.information(c.information), c.evidence && T.sources.evidence(c.evidence), c.quality != null && T.sources.quality(c.quality), !c.personal && c.accessed && T.sources.viewed(formatDate(S.locale, c.accessed))].filter(Boolean);
           return (
             <li id={`fn-${i + 1}`} key={i}>
               {s.title ? <SourceLink id={c.source}>{title}</SourceLink> : c.url ? <a href={c.url} target="_blank" rel="noopener">{title}</a> : title}{s.author ? `, ${s.author}` : ""}

@@ -1,11 +1,9 @@
 // Pure helpers over the tree data (/api/tree). No React here; components use these through useData().
 import { documentType } from "./documents";
-import type { Family, Person, Story, Tree } from "./types";
+import type { Family, Person, Story, Tree, VitalEvent } from "./types";
 import { storyLinkIds } from "./storyLinks";
-import { S } from "../../strings/index.ts";
-
-export const STATUS_LABEL: Record<string, string> = S.common.status;
-export const FINDING_KINDS: Record<string, string> = S.common.findingKinds;
+import { formatDate } from "../../strings/format.ts";
+import type { SiteStrings } from "../../strings/index.ts";
 
 const famOf = (D: Tree, fid: string): Family | undefined => D.families[fid];
 
@@ -34,7 +32,7 @@ export interface SourceUse { person: string; family?: string; fid?: string; fact
  * family events (listed under each spouse), review evidence and photos. One entry per fact, so a fact that cites a
  * source twice counts once.
  */
-export function sourceUses(D: Tree): Record<string, SourceUse[]> {
+function sourceUses(D: Tree, S: SiteStrings): Record<string, SourceUse[]> {
   const out: Record<string, SourceUse[]> = {};
   const add = (sid: string, u: Omit<SourceUse, "citations">, c: any) => {
     const list = (out[sid] = out[sid] || []);
@@ -46,7 +44,7 @@ export function sourceUses(D: Tree): Record<string, SourceUse[]> {
     for (const c of f.citations || []) if (c && c.source) add(c.source, u, c);
     for (const c of (f.review && f.review.evidence) || []) if (c && c.source) add(c.source, u, c);
   };
-  const label = (e: any) => [eventLabel(e), e.date].filter(Boolean).join(" ");
+  const label = (e: any) => [eventLabel(e, S), e.dateDisplay || e.date].filter(Boolean).join(" ");
   for (const p of Object.values(D.people) as any[]) {
     for (const c of p.citations || []) if (c && c.source) add(c.source, { person: p.id, fact: S.common.facts.thePerson }, c);
     for (const n of p.names || []) fact(n, { person: p.id, fid: n.fid, fact: S.common.facts.name(`${n.given || ""} ${n.surname || ""}`.trim()) });
@@ -72,8 +70,13 @@ export function apidLink(apid?: string) {
   if (!m || m[2] === "0") return "";
   return `https://www.ancestry.com/discoveryui-content/view/${m[2]}:${m[1]}`;
 }
-const EVENT_LABEL: Record<string, string> = S.common.events;
-export const eventLabel = (e: { type: string }) => EVENT_LABEL[e.type] || e.type;
+const EVENT_TYPE_FOR_FIELD: Record<string, string> = { birth: "Birth", death: "Death", burial: "Burial", baptism: "Baptism", christening: "Christening", residence: "Residence", occupation: "Occupation", immigration: "Immigration", emigration: "Emigration", naturalization: "Naturalization", census: "Census", military: "Military", marriage: "Marriage" };
+export function findingEventType(field = "") {
+  const key = String(field).toLowerCase();
+  return Object.hasOwn(EVENT_TYPE_FOR_FIELD, key) ? EVENT_TYPE_FOR_FIELD[key] : undefined;
+}
+
+const eventLabel = (e: { type: string }, S: SiteStrings) => (S.common.events as Record<string, string>)[e.type] || e.type;
 export function mediaUrl(file: string, tree?: string | null, preview?: string | null) {
   if (/^(https?:)?\/\//i.test(file)) return file;
   const path = "media/" + file.replace(/^\/?media\//, "").split("/").map(encodeURIComponent).join("/");
@@ -85,14 +88,55 @@ export function mediaUrl(file: string, tree?: string | null, preview?: string | 
 export const initials = (p: Person) => (p.given[0] || "?") + (p.surname[0] || "");
 
 /** "me", "🤖 researcher" or the part of an email before the @. */
-export const whoText = (principal: string | null | undefined, x?: string | null) =>
+export const whoText = (S: SiteStrings, principal: string | null | undefined, x?: string | null) =>
   !x ? S.common.who.none : principal && x === principal ? S.common.who.me : x.startsWith("service:") || x.startsWith("agent:") ? S.common.who.agent(x.replace(/^(service|agent):/, "")) : x.split("@")[0];
 
-export function ago(iso?: string | null) {
+function ago(S: SiteStrings, iso?: string | null) {
   if (!iso) return "";
   const d = (Date.now() - Date.parse(iso)) / 86400000;
-  return d < 1 ? S.common.ago.today : d < 2 ? S.common.ago.yesterday : d < 31 ? S.common.ago.days(Math.floor(d)) : iso.slice(0, 10);
+  return d < 1 ? S.common.ago.today : d < 2 ? S.common.ago.yesterday : d < 31 ? S.common.ago.days(Math.floor(d)) : formatDate(S.locale, iso);
 }
 
-/** The first name of the home person, for "<name>'s great-grandfather". */
-export const homeFirst = (D: Tree) => (D.people[D.home] && D.people[D.home].given.split(" ")[0]) || S.common.homeFallback;
+/** A sort year may be the midpoint or the last bound of a range. Render recorded years only. */
+function shortYear(S: SiteStrings, event?: VitalEvent | null) {
+  const parts = event?.dateParts;
+  if (!parts) return event?.year ? event.date || String(event.year) : "";
+  const { year, qualifier, end } = parts;
+  if (qualifier === "before" || qualifier === "after") return S.genealogy.date(parts);
+  if (end?.year === year) return String(year);
+  const label = S.genealogy.date({ year, qualifier, ...(end && { end: { year: end.year } }) });
+  return qualifier === "range" ? `(${label})` : label;
+}
+
+function years(S: SiteStrings, p?: Person | null) {
+  if (!p) return "";
+  const b = shortYear(S, p.birth), d = shortYear(S, p.death);
+  if (b && d) return `${b}–${d}`;
+  if (b && p.living) return S.common.years.born(b);
+  if (b) return `${b}–?`;
+  if (d) return `?–${d}`;
+  return p.living ? S.common.years.living : "";
+}
+
+/** Bind the display helpers and controlled vocabularies once for each change of language. */
+export function labels(S: SiteStrings) {
+  const C = S.common.citations;
+  const vocabulary = (map: Record<string, string>) => map;
+  return {
+    years: (p?: Person | null) => years(S, p),
+    shortYear: (event?: VitalEvent | null) => shortYear(S, event),
+    ago: (iso?: string | null) => ago(S, iso),
+    eventLabel: (e: { type: string }) => eventLabel(e, S),
+    homeFirst: (D: Tree) => D.people[D.home]?.given.split(" ")[0] || S.common.homeFallback,
+    sourceUses: (D: Tree) => sourceUses(D, S),
+    whoText: (principal?: string | null, x?: string | null) => whoText(S, principal, x),
+    STATUS_LABEL: vocabulary(S.common.status),
+    FINDING_KINDS: vocabulary(S.common.findingKinds),
+    SOURCE_TYPES: vocabulary(C.sourceTypes),
+    INFORMATION: vocabulary(C.information),
+    EVIDENCE: vocabulary(C.evidence),
+    QUALITY: vocabulary(C.quality),
+    SOURCE_KINDS: vocabulary(C.sourceKinds),
+    MEDIA_TYPES: vocabulary(C.mediaTypes),
+  };
+}

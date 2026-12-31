@@ -2,6 +2,7 @@
  * Family-tree Worker. The database is the source of truth (docs/design/source-of-truth.md).
  *
  *   GET  /api/me                         who you are, which trees you can see, your role in each
+ *   PUT  /api/me/locale                  save the signed-in viewer's interface language
  *   GET  /api/tree?tree=ID               the tree, derived from raw rows and scoped to your grant + view
  *   GET  /api/todos?tree=&status=&assignee=me|unassigned|<principal>&person=
  *   POST /api/todos                      {person?, task, where?, priority?, assignee?}
@@ -29,7 +30,7 @@
  * filtered per tree and view in worker/scope.js before it leaves the Worker.
  */
 import { listHiddenStories } from "./hidden-stories.js";
-import { identify, resolveAccess, grantFor, can } from "./auth.js";
+import { identify, resolveAccess, configuredOwners, grantFor, can } from "./auth.js";
 import { HttpError, fail, json } from "./http.js";
 import { scopeFor, fullBundle, canReadDisclosure } from "./bundle.js";
 import * as Agent from "./agent/routes.js";
@@ -49,49 +50,55 @@ import { withResilientDB } from "./d1-retry.js";
 import * as Stories from "./stories.js";
 import * as AiSearch from "./ai-search.js";
 import { detailsVisible, familyVisible, batchVisible, editScopeError } from "./edit-access.js";
-import { followAlias, scrubFor, validTreeDefinition, validViewFilter } from "./scope.js";
+import { editsNotes, followAlias, scrubFor, validTreeDefinition, validViewFilter } from "./scope.js";
 import * as Mcp from "./mcp.js";
 import { UPLOAD_TYPES, imageType, safeMediaType } from "./media-types.js";
 import { stripImageMetadata } from "./image-meta.js";
 import { documentType, FILE_LIMIT, REPORT_LIMIT } from "./documents.ts";
 import { isUploadPath, handleUpload } from "./upload-slots.js";
-import { S } from "../strings/index.ts";
+import { S, withMessages } from "./messages.js";
+import { api as english } from "../strings/en/api.ts";
+import { isLocale } from "../strings/locale.ts";
 
 const TODO_STATUSES = ["open", "in_progress", "needs_review", "done", "wont_do"];
 const PRIORITY = ["high", "medium", "low"];
 
 export default {
-  async fetch(request, env, ctx) {
-    env = withResilientDB(env); // ride out D1's brief refusals instead of failing the request (worker/d1-retry.js)
-    const url = new URL(request.url);
-    const isApi = url.pathname.startsWith("/api/");
-    const isMedia = url.pathname.startsWith("/media/");
-    const isMcp = Mcp.isMcpPath(url.pathname);
-    // one-time upload links (get_upload_link): the token is the credential, so this comes before the Access check
-    if (isUploadPath(url.pathname)) return uploadLink(request, env, ctx, url);
-    if (!isApi && !isMedia && !isMcp) return env.ASSETS.fetch(request);
-
-    // the MCP endpoint may sit behind its own Access application (Managed OAuth), with its own audience tag
-    const ident = await identify(request, env, isMcp ? { extraAud: Mcp.audiences(env) } : undefined);
-    if (!ident.ok) return isMcp ? Mcp.unauthorized(ident.error) : json({ error: ident.error }, 403);
-    const origin = request.headers.get("Origin");
-    if (isApi && !["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== url.origin) {
-      return json({ error: S.api.http.crossOrigin }, 403);
-    }
-    if (!env.DB) return json({ error: S.api.http.noDatabase }, 500);
-    try {
-      const access = await resolveAccess(env, ident);
-      const c = { request, env, ctx, url, access, ident };
-      if (isMedia) return await media(c);
-      if (isMcp) return await Mcp.handle(c, { route, scoped, grantOrFail, downloadDocument });
-      return await route(c);
-    } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message, ...(e.extra || {}) }, e.status);
-      console.error("private route failed", { name: e?.name });
-      return json({ error: S.api.http.internalError }, 500);
-    }
+  fetch(request, env, ctx) {
+    return withMessages(request, () => handleRequest(request, env, ctx));
   },
 };
+
+async function handleRequest(request, env, ctx) {
+  env = withResilientDB(env); // ride out D1's brief refusals instead of failing the request (worker/d1-retry.js)
+  const url = new URL(request.url);
+  const isApi = url.pathname.startsWith("/api/");
+  const isMedia = url.pathname.startsWith("/media/");
+  const isMcp = Mcp.isMcpPath(url.pathname);
+  // one-time upload links (get_upload_link): the token is the credential, so this comes before the Access check
+  if (isUploadPath(url.pathname)) return uploadLink(request, env, ctx, url);
+  if (!isApi && !isMedia && !isMcp) return env.ASSETS.fetch(request);
+
+  // the MCP endpoint may sit behind its own Access application (Managed OAuth), with its own audience tag
+  const ident = await identify(request, env, isMcp ? { extraAud: Mcp.audiences(env) } : undefined);
+  if (!ident.ok) return isMcp ? Mcp.unauthorized(ident.error) : json({ error: ident.error }, 403);
+  const origin = request.headers.get("Origin");
+  if (isApi && !["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== url.origin) {
+    return json({ error: S.api.http.crossOrigin }, 403);
+  }
+  if (!env.DB) return json({ error: S.api.http.noDatabase }, 500);
+  try {
+    const access = await resolveAccess(env, ident);
+    const c = { request, env, ctx, url, access, ident };
+    if (isMedia) return await media(c);
+    if (isMcp) return await Mcp.handle(c, { route, scoped, grantOrFail, downloadDocument });
+    return await route(c);
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message, ...(e.extra || {}) }, e.status);
+    console.error("private route failed", { name: e?.name });
+    return json({ error: S.api.http.internalError }, 500);
+  }
+}
 
 /** PUT /upload/<token>: the file goes through the site's own upload route as the member who asked for the link. */
 async function uploadLink(request, env, ctx, url) {
@@ -122,10 +129,9 @@ async function route(c) {
   const p = url.pathname.replace(/\/+$/, "");
   let r;
   if (p === "/api/me" && m === "GET") return me(c);
+  if (p === "/api/me/locale" && m === "PUT") return setLocale(c);
   if (p === "/api/tree" && m === "GET") {
-    const g = grantOrFail(c), pv = c.url.searchParams.get("preview_view");
-    if (pv && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
-    return json(await markImageAttachments(c, await scoped(c, pv ? { ...g, view_id: pv, role: "member" } : g)), 200, { "Cache-Control": "private, no-store" });
+    return json(await markImageAttachments(c, await scoped(c, displayGrant(c))), 200, { "Cache-Control": "private, no-store" });
   }
   if (p === "/api/todos" && m === "GET") return listTodos(c);
   if (p === "/api/todos" && m === "POST") return createTodo(c);
@@ -174,7 +180,7 @@ async function route(c) {
   if ((r = p.match(/^\/api\/admin\/(trees|views|members)\/([^/]+)$/)) && m === "PUT") return adminPut(c, r[1], decodeURIComponent(r[2]));
   if (p === "/api/admin/grants" && (m === "PUT" || m === "DELETE")) return adminGrant(c, m);
   if (p.startsWith("/api/research-sites") && (r = await Sites.route(c, p, m, body))) return r;
-  if (p.startsWith("/api/stories") && (r = await Stories.route(c, p, m, { body, grantOrFail, scoped }))) return r;
+  if (p.startsWith("/api/stories") && (r = await Stories.route(c, p, m, { body, grantOrFail, scoped, scopedStrings }))) return r;
   if (p === "/api/search/semantic" && m === "GET") return semanticSearch(c);
   if (p === "/api/admin/ai-search" && m === "GET") { if (!can.admin(c.access)) fail(403, S.api.auth.ownerOnly); return json(await AiSearch.status(c.env)); }
   if (p === "/api/admin/ai-search/sync" && m === "POST") {
@@ -192,6 +198,14 @@ function grantOrFail(c, treeId) {
   return g;
 }
 
+// Use the same view for the page and its linked graph and media reads. scopeFor validates the view.
+function displayGrant(c) {
+  const grant = grantOrFail(c), preview = c.url.searchParams.get("preview_view");
+  if (!preview) return grant;
+  if (!c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
+  return { ...grant, view_id: preview, role: "member" };
+}
+
 const scoped = (c, grant) => scopeFor(c.env, c.access, grant);
 const scopedStrings = async (c, bundle, value) => scrubFor(value, (await fullBundle(c.env)).full, bundle);
 const visibleRef = (b, id) => detailsVisible(b, followAlias(b.aliases, id));
@@ -200,11 +214,31 @@ async function me(c) {
   const a = c.access;
   return json({
     principal: a.principal, kind: a.kind, displayName: a.displayName, isOwner: a.isOwner, personId: a.personId,
+    uiLocale: a.uiLocale,
     trees: a.grants.map((g) => ({ id: g.tree_id, name: g.tree_name, role: g.role, view: g.view_id })),
     sourceOfTruth: await meta(c.env, "source_of_truth"),
     ai: Agent.enabled(c.env), // research runs and AI profiles are available
     aiSearch: AiSearch.enabled(c.env), // meaning-based search (worker/ai-search.js)
   });
+}
+
+async function setLocale(c) {
+  const { principal, kind, grants } = c.access;
+  if (kind !== "person" || !grants.length) fail(403, S.api.auth.localeForbidden);
+  const d = await body(c);
+  if (!isLocale(d.locale) || Object.keys(d).length !== 1) fail(400, S.api.auth.invalidLocale);
+  // Compare inside the same transaction as the write. Concurrent pins must produce only one audit row.
+  const at = now();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO changes (at, actor, actor_kind, entity_type, entity_id, op)
+      SELECT ?, ?, ?, 'member', ?, 'set-locale'
+      WHERE NOT EXISTS (SELECT 1 FROM members WHERE principal = ? AND ui_locale = ?)`)
+      .bind(at, principal, kind, principal, principal, d.locale),
+    c.env.DB.prepare(`INSERT INTO members (principal, created_at, ui_locale) VALUES (?, ?, ?)
+      ON CONFLICT(principal) DO UPDATE SET ui_locale = excluded.ui_locale
+      WHERE members.ui_locale IS NOT excluded.ui_locale`).bind(principal, at, d.locale),
+  ]);
+  return json({ uiLocale: d.locale });
 }
 
 // ---------------------------------------------------------------- to-dos
@@ -398,6 +432,7 @@ const storyTargetsVisible = (b, payload) => (payload.story_updates || []).every(
 
 function proposalVisible(c, b, row) {
   const payload = followMerges(parse(row.payload, {}), b.aliases);
+  if (!b.scope.view.notes && editsNotes(payload)) return false;
   if (row.kind === "research") {
     return b.scope.view.research && storyTargetsVisible(b, payload) &&
       (c.access.isOwner || (!dropMissing(payload, (id) => detailsVisible(b, id)).dropped &&
@@ -422,9 +457,20 @@ async function createProposal(c, d) {
   const b = await scoped(c, g);
   if (kind === "research") {
     if (!b.scope.view.research) fail(403, S.api.proposals.cantSuggest);
+    if (!b.scope.view.notes && editsNotes(payload)) fail(403, S.api.edit.notesHidden);
     const errs = validateBatch(d.payload, (pid) => detailsVisible(b, pid));
     if (errs.length) fail(422, S.api.proposals.batchInvalid, { errors: errs });
     if (!storyTargetsVisible(b, payload)) fail(404, S.api.proposals.noSuch);
+    if (!b.scope.view.notes && payload.story_updates?.length) {
+      // A revision based on a projected story must keep the original citations at approval,
+      // even when a different editor (with access to notes) approves it.
+      const { full } = await fullBundle(c.env);
+      for (const edit of payload.story_updates) {
+        const visible = b.research.stories.find((s) => s.slug === edit.slug);
+        if (J(edit.sources) === J(visible?.sources)) delete edit.sources;
+        else if (edit.sources && editsNotes(full.research.stories.find((s) => s.slug === edit.slug)?.sources)) fail(403, S.api.edit.notesHidden);
+      }
+    }
     for (const todo of payload.todo_done || []) if (todo.id) await loadTodo(c, todo.id, g);
   } else {
     if (!payload || typeof payload !== "object") fail(400, S.api.edit.opsRequired);
@@ -512,7 +558,7 @@ async function reviewProposal(c, id, action) {
         : S.api.proposals.noLongerValidates(errs),
         { errors: errs, missing: trim.missing, dropped: trim.dropped, can_skip: !!n && !d.skip_missing && validateBatch(trim.batch, visible).length === 0 });
     }
-    st.push(...await researchStatements(c.env, payload, { actor: self(c), actorKind: "person", proposalId: id, treeId: row.tree_id, canReadTodo: (todo) => todoVisible(b, g, todo) }));
+    st.push(...await researchStatements(c.env, payload, { actor: self(c), actorKind: "person", proposalId: id, treeId: row.tree_id, canEditNotes: b.scope.view.notes, canReadTodo: (todo) => todoVisible(b, g, todo) }));
     st.push(...await todoCloseStatements(c, row, payload, d, t, id, g));
   } else {
     // a rejected candidate's finding is kept, dismissed with the reviewer's note, so the search isn't repeated blindly
@@ -570,6 +616,7 @@ async function todoCloseStatements(c, row, payload, d, t, id, g) {
 async function checkEdit(c, g, payload, { uploader = self(c) }) {
   if (!payload || !Array.isArray(payload.ops) || !payload.ops.length) fail(400, S.api.edit.opsRequired);
   const b = await scoped(c, g);
+  if (!b.scope.view.notes && editsNotes(payload)) fail(403, S.api.edit.notesHidden);
   for (const op of payload.ops) {
     if (!op || typeof op.op !== "string") fail(422, S.api.ops.unknownOp(op?.op));
     if (editsPersonStatus(op) && !b.scope.view.research) fail(403, S.api.edit.personStatusHidden);
@@ -653,15 +700,16 @@ async function findingFor(c, g, id) {
   if (!b.scope.view.research || !(b.research.findings || []).some((f) => f.id === id)) fail(404, S.api.findings.noSuch);
   const row = await c.env.DB.prepare("SELECT * FROM findings WHERE id = ?").bind(id).first();
   if (!row) fail(404, S.api.findings.noSuch);
-  return row;
+  const data = parse(row.data, {});
+  if (!b.scope.view.notes && data.resolution?.note) fail(403, S.api.edit.notesHidden);
+  return { row, data, bundle: b };
 }
 
 /** Statements that mark findings resolved by an edit (same batch, so undoing the edit is one step away). */
 async function resolveStatements(c, g, ids, { batch, note, proposal }) {
   const st = [], t = now();
   for (const id of [...new Set((ids || []).map(Number))].slice(0, 50)) {
-    const row = await findingFor(c, g, id);
-    const data = parse(row.data, {});
+    const { row, data } = await findingFor(c, g, id);
     const resolution = { status: "resolved", by: self(c), at: t, note: String(note || "").slice(0, 2000), batch, ...(proposal ? { proposal } : {}) };
     st.push(guard(c.env, "NOT EXISTS (SELECT 1 FROM findings WHERE id = ? AND version = ?)", id, row.version));
     st.push(c.env.DB.prepare("UPDATE findings SET data = ?, version = version + 1 WHERE id = ?").bind(J({ ...data, resolution }), id));
@@ -676,21 +724,22 @@ async function updateFinding(c, id) {
   const d = await body(c);
   const g = grantOrFail(c, d.tree);
   if (!can.review(g) || c.access.kind === "agent") fail(403, S.api.findings.editorsResolve);
-  const row = await findingFor(c, g, id);
+  const { row, data, bundle } = await findingFor(c, g, id);
   if (d.version != null && d.version !== row.version) fail(409, S.api.findings.changed);
   if (!FINDING_STATES.includes(d.status)) fail(400, S.api.findings.statusInvalid(FINDING_STATES));
   const note = String(d.note || "").trim();
   if (d.status === "dismissed" && !note) fail(400, S.api.findings.dismissReason);
-  const data = parse(row.data, {});
+  if (!bundle.scope.view.notes && note) fail(403, S.api.edit.notesHidden);
   const resolution = d.status === "open" ? undefined : { status: d.status, by: self(c), at: now(), note: note.slice(0, 2000), ...(d.batch ? { batch: String(d.batch) } : {}) };
   const after = { ...data };
   if (resolution) after.resolution = resolution; else delete after.resolution;
+  const finding = await scopedStrings(c, bundle, { id, ...after });
   await guardedWrite(c, [
     guard(c.env, "NOT EXISTS (SELECT 1 FROM findings WHERE id = ? AND version = ?)", id, row.version),
     c.env.DB.prepare("UPDATE findings SET data = ?, version = version + 1 WHERE id = ? AND version = ?").bind(J(after), id, row.version),
     audit(c.env, { actor: self(c), actorKind: "person", entityType: "finding", entityId: id, op: d.status === "open" ? "reopen" : d.status, before: data.resolution || null, after: resolution || null, reason: note || null }),
   ], S.api.findings.changed);
-  return json({ ok: true, finding: { id, ...after } });
+  return json({ ok: true, finding });
 }
 
 /** The change rows about one person (and their families, findings, photos and status), scoped to the caller. */
@@ -782,7 +831,7 @@ async function provenance(c) {
   const pids = [...new Set([...rows.map((r) => r.proposal_id), ...runs.flatMap((r) => parse(r.proposal_ids, []) || [])].filter(Boolean))];
   const proposals = pids.length ? (await c.env.DB.prepare(`SELECT id, author, author_kind, created_at, reviewed_by, reviewed_at, status, kind FROM proposals WHERE id IN (${pids.map(() => "?").join(",")})`).bind(...pids).all()).results : [];
   rows = await scopedStrings(c, b, rows.map((r) => ({ ...r,
-    reason: b.scope.view.notes ? r.reason : null, sources: b.scope.view.sources ? r.sources : null,
+    reason: b.scope.view.notes ? r.reason : null, sources: b.scope.view.sources ? parse(r.sources, []) : [],
   })));
   const doc = Prov.toProv({ rows, runs, proposals, people: b.people, base: c.url.origin, detail: (c.access.isOwner || can.review(g)) && fullDetails(b) });
   return new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/ld+json; charset=utf-8", "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" } });
@@ -921,7 +970,8 @@ async function addDocument(c) {
   await c.env.MEDIA.put(key, stored, { httpMetadata: { contentType } });
   await c.env.DB.prepare("INSERT INTO uploads (key, uploaded_by, uploaded_at, content_type, bytes, original_name) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(key, self(c), now(), image || contentType, stored.byteLength, name).run();
-  const reason = report ? S.api.uploads.addReport : S.api.uploads.addAttachment;
+  // The reason is part of the shared edit history.
+  const reason = report ? english.uploads.addReport : english.uploads.addAttachment;
   const payload = { reason, ops: people.map((pid) => ({ op: "media.attach", person: pid, file: key, type, caption: title || name, ...(source ? { source } : {}) })) };
   const direct = can.review(g) && c.access.kind !== "agent";
   const result = direct ? await edit(c, { tree: g.tree_id, ...payload })
@@ -974,18 +1024,17 @@ async function exportJson(c) {
 
 // ---------------------------------------------------------------- graph queries (#15)
 async function graph(c, kind) {
-  const g = grantOrFail(c);
-  const b = await scoped(c, g); // only over what the caller can see: a path never passes through hidden people
+  const b = await scoped(c, displayGrant(c));
   const idx = Graph.buildIndex(b.people, b.families);
   const sp = c.url.searchParams;
   if (kind === "path") {
-    const from = sp.get("from") || c.access.personId || b.home, to = sp.get("to");
-    if (!b.people[from] || !b.people[to]) fail(404, S.api.graph.pickTwo);
+    const from = sp.get("from") || b.home, to = sp.get("to");
+    if (!Object.hasOwn(b.people, from) || !Object.hasOwn(b.people, to)) fail(404, S.api.graph.pickTwo);
     const r = Graph.relationshipPath(idx, from, to);
     return json(Object.assign({ from, to }, r, r.found ? { sentence: Graph.explain(r, b.people) } : {}));
   }
   const id = sp.get("id"), n = Math.min(+sp.get("generations") || 4, 12);
-  if (!b.people[id]) fail(404, S.api.http.notFoundDot);
+  if (!Object.hasOwn(b.people, id)) fail(404, S.api.http.notFoundDot);
   return json({ id, [kind]: kind === "ancestors" ? Graph.ancestors(idx, id, n) : Graph.descendants(idx, id, n) });
 }
 
@@ -1014,7 +1063,11 @@ async function linkMe(c) {
 async function admin(c) {
   if (!can.admin(c.access)) fail(403, S.api.auth.ownerOnly);
   const q = (s) => c.env.DB.prepare(s).all().then((r) => r.results);
-  const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"), q("SELECT * FROM members"), q("SELECT * FROM grants")]);
+  const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"),
+    q("SELECT principal, kind, display_name, person_id, is_owner, created_at, invited_by FROM members"), q("SELECT * FROM grants")]);
+  // A preference can create the first member row for an owner configured outside the database.
+  const owners = configuredOwners(c.env);
+  for (const member of members) if (member.kind === "person" && owners.has(member.principal)) member.is_owner = 1;
   return json({
     trees: trees.map((t) => ({ ...t, definition: parse(t.definition, {}) })),
     views: views.map((v) => ({ ...v, filter: parse(v.filter, {}) })), members, grants,
@@ -1094,10 +1147,7 @@ async function media(c) {
   catch { fail(400, S.api.http.badMediaKey); }
   if (!key || key.includes("..")) return json({ error: S.api.http.badMediaKey }, 400);
   if (documentType(key)) return downloadDocument(c, key);
-  const g = grantOrFail(c);
-  const preview = c.url.searchParams.get("preview_view");
-  if (preview && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
-  const b = await scoped(c, preview ? { ...g, view_id: preview, role: "member" } : g);
+  const b = await scoped(c, displayGrant(c));
   const allowed = Object.values(b.research.media || {}).some((items) => items.some((m) => m.file === key))
     || Object.values(b.media || {}).some((item) => item.file === key);
   if (!allowed) fail(404, S.api.http.notFound);
@@ -1158,10 +1208,8 @@ async function markImageAttachments(c, b) {
 }
 
 async function downloadDocument(c, key) {
-  const g = grantOrFail(c);
-  const preview = c.url.searchParams.get("preview_view");
-  if (preview && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
-  const b = await scoped(c, preview ? { ...g, view_id: preview, role: "member" } : g);
+  const g = displayGrant(c);
+  const b = await scoped(c, g);
   const proposal = c.url.searchParams.get("proposal");
   const linked = Object.values(b.research.media || {}).some((items) => items.some((m) => m.file === key));
   if (!linked && !(await canReadProposedDocument(c, g, b, key, proposal))) fail(404, S.api.http.notFound);

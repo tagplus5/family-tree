@@ -4,12 +4,11 @@ import { useData } from "../data";
 import { branchColor, PersonLink, useTitle } from "../lib";
 import { StoryBody } from "../StoryText";
 import { NotFound } from "./NotFound";
-import { S } from "../../../strings/index.ts";
-
-const T = S.browse.story;
+import { useStrings } from "../i18n";
 
 /** Editors with the agents set up: have the stories agent check the story against the records. */
 function ReviewForm({ slug }: { slug: string }) {
+  const T = useStrings().browse.story;
   const { api } = useData();
   const [instructions, setInstructions] = useState(""), [msg, setMsg] = useState("");
   const navigate = useNavigate();
@@ -30,6 +29,7 @@ function ReviewForm({ slug }: { slug: string }) {
 }
 
 export function Story() {
+  const S = useStrings(), T = S.browse.story;
   const { slug } = useParams();
   const { D, ai, branches } = useData();
   const s = (D.research.stories || []).find((x) => x.slug === slug);

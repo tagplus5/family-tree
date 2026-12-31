@@ -7,7 +7,7 @@ import { can } from "./auth.js";
 import { fail, json } from "./http.js";
 import { parse } from "./db.js";
 import { fullBundle } from "./bundle.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
 const owner = (c) => { if (!can.admin(c.access)) fail(403, S.api.auth.ownerOnly); };
 const keyOf = (r) => r.batch_id || `c${r.id}`;

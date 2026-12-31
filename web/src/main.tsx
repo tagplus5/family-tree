@@ -3,7 +3,9 @@ import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { createHashRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
 import "./styles.css";
-import { DataProvider } from "./data";
+import { DataProvider, useData } from "./data";
+import { useStrings } from "./i18n";
+import { useTitle } from "./lib";
 import { Shell } from "./Shell";
 import { Stories } from "./pages/Stories";
 import { Story } from "./pages/Story";
@@ -31,6 +33,17 @@ function MapRedirect() {
   return <Navigate to={`/places${useLocation().search}`} replace />;
 }
 
+function TreeRoot() {
+  const { D } = useData();
+  return D.people[D.home] ? <Outlet /> : <EmptyTree />;
+}
+
+function EmptyTree() {
+  const S = useStrings();
+  useTitle(S.common.nav.tree);
+  return <div className="wrap page"><h1>{S.common.nav.tree}</h1><p>{S.common.emptyTree}</p></div>;
+}
+
 function Layout() {
   return <DataProvider><Shell><Outlet /></Shell></DataProvider>;
 }
@@ -41,15 +54,17 @@ if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const router = createHashRouter([{
   element: <Layout />,
   children: [
-    { path: "/", element: <Home /> },
+    { element: <TreeRoot />, children: [
+      { path: "/", element: <Home /> },
+      { path: "/tree", lazy: TreeChart },
+      { path: "/tree/:id", lazy: TreeChart },
+    ] },
     { path: "/branch/:key", element: <Branch /> },
     { path: "/people", element: <People /> },
     { path: "/timeline", element: <Timeline /> },
     { path: "/places", lazy: Places },
     { path: "/place/:key", lazy: Place },
     { path: "/map", element: <MapRedirect /> },
-    { path: "/tree", lazy: TreeChart },
-    { path: "/tree/:id", lazy: TreeChart },
     { path: "/person/:id", lazy: Person },
     { path: "/research", lazy: Research },
     { path: "/research/:tab", lazy: Research },

@@ -39,7 +39,7 @@ export async function startDevServer({ port = PORT, site = SITE, as = AS, quiet 
         const chunks = [];
         for await (const c of req) chunks.push(c);
         const headers = { "Content-Type": req.headers["content-type"] || "" };
-        for (const name of ["x-dev-principal", "x-document-name", "x-document-title"]) {
+        for (const name of ["x-dev-principal", "x-ui-locale", "x-document-name", "x-document-title"]) {
           if (req.headers[name]) headers[name] = req.headers[name];
         }
         const r = await worker.fetch(new Request(url, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined }), env, { waitUntil() {} });

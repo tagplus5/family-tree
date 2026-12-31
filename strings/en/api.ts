@@ -1,10 +1,10 @@
 // User-facing text: api. See strings/index.ts for the conventions.
 // The messages the Worker's API returns ({ error } and validation lists); the site shows them as they are.
-import { plural } from "../format.ts";
+import { plural, usd } from "../format.ts";
 
 const oneOf = (field: string, allowed: readonly string[]): string => `${field} must be one of ${allowed.join(", ")}`;
 
-/** The SITE_CREDENTIALS_KEY setup steps (secrets.KEY_HELP). */
+/** The SITE_CREDENTIALS_KEY setup steps. */
 const keyHelp = "Set SITE_CREDENTIALS_KEY (32 random bytes, base64) on the Worker, then try again:\n"
   + "  openssl rand -base64 32\n"
   + "  npx wrangler secret put SITE_CREDENTIALS_KEY --name family-tree";
@@ -25,6 +25,8 @@ export const api = {
 
   /** Signing in and who may see what (worker/auth.js, worker/index.js, worker/audit.js). */
   auth: {
+    invalidLocale: "Choose a supported language.",
+    localeForbidden: "Only members can save their language.",
     accessNotConfigured: "Cloudflare Access is not configured (set ACCESS_TEAM_DOMAIN and ACCESS_AUD). Refusing to serve family data.",
     notSignedIn: "Not signed in through Cloudflare Access.",
     invalidToken: (detail: string) => `Invalid Access token: ${detail}`,
@@ -45,6 +47,7 @@ export const api = {
     sourceCitedOutsideFamilies: "This source is also cited on families outside the tree you can see; ask the owner.",
     agentsSuggest: "Agents suggest changes (POST /api/proposals with kind \"edit\"); they don't edit directly.",
     editorsOnly: "Only editors can change the tree directly. Use \"Suggest a change\" instead.",
+    notesHidden: "Notes are unavailable in this view.",
     personStatusHidden: "Person research status is unavailable in this view.",
     reasonRequired: "Say why (reason) — it's kept in the history.",
     conflict: "Someone changed this while you were editing. Reload and try again.",
@@ -216,6 +219,7 @@ export const api = {
 
   /** Exports and imports (worker/index.js). */
   export: {
+    nonEmpty: "The database already has people. Import only into an empty tree.",
     editorsOnly: "Only editors and the owner can export.",
     ownerWholeDatabase: "Only the owner can export the whole database.",
     gedcomxRequired: "Send a GEDCOM X JSON document (with persons).",
@@ -270,6 +274,14 @@ export const api = {
 
   /** Cloud research runs, profiles, quality reviews, stories, library and relatives (worker/agent/routes.js). */
   agentRuns: {
+    budget: (limit: number, chat: boolean) => `Today's AI budget${chat ? " for the assistant" : ""} (${usd("en", limit)}) is used up. It resets at midnight UTC.`,
+    runLimit: (limit: number) => `The daily limit for agent runs (${limit}) has been reached. It resets at midnight UTC.`,
+    dryRunOnly: "Only decisions from a dry run can be applied.",
+    alreadyApplied: "These decisions were already applied.",
+    reviewEditorsOnly: "Only editors can apply a review.",
+    relativesTarget: (allowed: readonly string[]) => oneOf("looking_for", allowed),
+    relativesNamed: "Say which relative you are looking for.",
+    relativesDepth: "Search depth must be 1 or 2.",
     editorsOnly: "Only editors can run research agents.",
     notSetUp: "Research agents aren't set up yet: build them into the Worker (npm run build:agents) and deploy. See docs/agents/operations.md → Cloud research agents.",
     kindInvalid: "kind must be research, quality, story, library or relatives",
@@ -312,6 +324,8 @@ export const api = {
     undoConflict: "Those records have changed since; undo the later changes first.",
     alreadyDecided: (status: string) => `That change is already ${status}.`,
     cantApply: (reason: string) => `This change can't be applied any more: ${reason}`,
+    tooManyOps: "Limit each change to 50 operations. Split larger edits into separate changes.",
+    noDeletion: "Do not delete people. Use person.merge for duplicates.",
     alreadyInTree: "the tree already says this",
     changedMeanwhile: "Someone changed these records meanwhile. Ask the assistant to look again.",
     files: {
@@ -328,9 +342,6 @@ export const api = {
       imageOffset: "Images are read as a whole. Use a focus to inspect a particular part.",
       budget: "The assistant's daily AI budget is used up.",
     },
-    /** Notices in the conversation when a reply was stopped or failed. */
-    stopped: "Stopped.",
-    replyFailed: "The assistant couldn't reply to that. Try again; if it keeps happening, check the Worker's logs.",
   },
 
   /** Research batch validation (worker/research.js validateBatch); `at` is where in the batch, e.g. findings[0]. */

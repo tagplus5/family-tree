@@ -2,44 +2,44 @@
 // change, fix it in the tree (citing the finding's sources), keep the tree as is, reopen, or discuss.
 import { useEffect, useRef } from "react";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
 import { CitationFields, fillCitation, findingCitations, readCitation } from "../../ops";
-import { ago } from "../../tree";
+import { reloadPage, useLabels, useStrings } from "../../i18n";
 import { Finding, useWho } from "../../ui";
-import { EVENT_TYPE_FOR_FIELD, reloadPage, usePerson } from "./context";
+import { usePerson } from "./context";
+import { findingEventType } from "../../tree";
 import { VerifyForm } from "./LifeEvents";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.person.findings;
-
-const KIND_HELP: Record<string, string> = T.kindHelp;
 
 export function targetFact(p: any, f: any) {
   if (f.fact) return (p.events || []).find((e: any) => e.fid === f.fact) || null;
-  const type = EVENT_TYPE_FOR_FIELD[String(f.field || "").toLowerCase()];
+  const type = findingEventType(f.field);
   return type ? (p.events || []).find((e: any) => e.type === type) || null : null;
 }
 
 /** A finding with its action bar (live API only), and the verify / fix form when one is open on it. */
 export function FindingWithActions({ f }: { f: any }) {
-  const { editor, live, api } = useData();
+  const T = useStrings().person.findings;
+  const { ago, FINDING_KINDS } = useLabels();
+  const { D, editor, live, api } = useData();
+  const showNotes = D.scope?.view.notes !== false;
   const { id, p, queue, verify, setVerify, fix, setFix, commentBox } = usePerson();
   const who = useWho();
   const res = f.resolution;
   const target = targetFact(p, f);
   const cites = findingCitations(f);
-  const reason = T.reason(f.id, f.finding).slice(0, 1000);
+  const reason = provenance.findings.reason(f.id, f.finding).slice(0, 1000);
 
   async function act(a: string) {
     try {
       if (a === "discuss") {
         const box = commentBox.current;
-        if (box) { box.value = T.discussPrefix(f.id, f.kind); box.focus(); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        if (box) { box.value = T.discussPrefix(f.id, FINDING_KINDS[f.kind] || f.kind); box.focus(); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
       } else if (a === "keep") {
         const note = prompt(f.kind === "confirmed" ? T.keepNotePrompt : T.keepWhyPrompt, "");
         if (note === null) return;
         if (f.kind !== "confirmed" && !note.trim()) return alert(T.keepWhyRequired);
-        await api("PATCH", `findings/${f.id}`, { status: "dismissed", note: note.trim() || "Noted.", version: f.version });
+        await api("PATCH", `findings/${f.id}`, { status: "dismissed", note: note.trim() || provenance.findings.noted, version: f.version });
         reloadPage();
       } else if (a === "reopen") {
         await api("PATCH", `findings/${f.id}`, { status: "open", version: f.version });
@@ -48,7 +48,7 @@ export function FindingWithActions({ f }: { f: any }) {
         setFix(null);
         setVerify({ fid: target.fid, at: "finding", finding: f.id, preset: {
           status: a === "verify" ? "verified" : "disputed",
-          note: a === "verify" ? T.confirmedBy(cites.map((x: any) => x.title).join("; ") || T.theRecord, f.finding) : f.finding,
+          note: a === "verify" ? provenance.findings.confirmedBy(cites.map((x: any) => x.title).join("; "), f.finding) : f.finding,
           citation: cites[0], finding: f.id, resolves: [f.id], reason,
         } });
       } else if (a === "apply") {
@@ -63,13 +63,13 @@ export function FindingWithActions({ f }: { f: any }) {
   const btns: [string, string, boolean][] = [];
   if (!res) {
     if (editor || live) {
-      if (f.kind === "confirmed" && target) btns.push(["verify", T.actions.verify, true]);
+      if (showNotes && f.kind === "confirmed" && target) btns.push(["verify", T.actions.verify, true]);
       if ((f.proposed_ops || []).length) btns.push(["apply", T.actions.apply, true]);
       if (["correction", "data-error", "conflict", "new-fact"].includes(f.kind)) btns.push(["fix", f.kind === "new-fact" ? T.actions.addToTree : T.actions.fixInTree, !(f.proposed_ops || []).length]);
-      if (f.kind === "conflict" && target) btns.push(["dispute", T.actions.dispute, false]);
-      if (editor) btns.push(["keep", f.kind === "confirmed" ? T.actions.done : T.actions.keep, false]);
+      if (showNotes && f.kind === "conflict" && target) btns.push(["dispute", T.actions.dispute, false]);
+      if (editor && showNotes) btns.push(["keep", f.kind === "confirmed" ? T.actions.done : T.actions.keep, false]);
     }
-    btns.push(["discuss", T.actions.discuss, false]);
+    if (showNotes) btns.push(["discuss", T.actions.discuss, false]);
   }
   const verifyHere = verify && verify.at === "finding" && verify.finding === f.id && target;
   return (
@@ -78,9 +78,9 @@ export function FindingWithActions({ f }: { f: any }) {
         {res ? <>
           <span className={`badge st-${res.status === "resolved" ? "verified" : "unverified"}`}>{res.status === "resolved" ? T.resolved : T.keptAsIs}</span>{" "}
           <span className="small muted">{T.by} {who(res.by)} {ago(res.at)}{res.note ? `: ${res.note}` : ""}{res.proposal ? T.suggestionRef(res.proposal) : ""}</span>
-          {editor && <> <button className="linklike" data-a="reopen" onClick={() => act("reopen")}>{T.reopen}</button></>}
+          {editor && showNotes && <> <button className="linklike" data-a="reopen" onClick={() => act("reopen")}>{T.reopen}</button></>}
         </> : <>
-          <p className="small muted f-help">{KIND_HELP[f.kind] || ""}</p>
+          <p className="small muted f-help">{T.kindHelp[f.kind] || ""}</p>
           <div className="btn-row">{btns.map(([a, l, primary]) => <button key={a} className={`btn${primary ? " primary" : ""}`} data-a={a} onClick={() => act(a)}>{l}</button>)}</div>
         </>}
       </div>
@@ -92,10 +92,11 @@ export function FindingWithActions({ f }: { f: any }) {
 
 /** A side-by-side "tree says / record says" editor for the fact a finding concerns, citing the finding's sources. */
 function FixForm({ f, target, cites, reason }: { f: any; target: any; cites: any[]; reason: string }) {
+  const S = useStrings(), T = S.person.findings;
   const { D, editor } = useData();
   const { id, queue, setFix } = usePerson();
   const ref = useRef<HTMLFormElement>(null);
-  const type = (target && target.type) || EVENT_TYPE_FOR_FIELD[String(f.field || "").toLowerCase()] || "Event";
+  const type = (target && target.type) || findingEventType(f.field) || "Event";
   const isName = String(f.field || "").toLowerCase() === "name";
   useEffect(() => {
     const form = ref.current!;
@@ -107,7 +108,7 @@ function FixForm({ f, target, cites, reason }: { f: any; target: any; cites: any
       ev.preventDefault();
       const form = ev.currentTarget, v = (k: string) => String(((form.elements.namedItem(k) as HTMLInputElement | null)?.value) || "").trim();
       try {
-        const cit = readCitation(form, "fx");
+        const cit = readCitation(form, "fx", S);
         const citations = cit ? [cit, ...cites.slice(1)] : cites;
         if (!citations.length) throw new Error(T.fix.noCitation);
         let ops: any[];
@@ -130,14 +131,14 @@ function FixForm({ f, target, cites, reason }: { f: any; target: any; cites: any
       } catch (err: any) { alert(err.message); }
     }}>
       <div className="fix-cols">
-        <div><div className="eyebrow">{T.fix.treeSays}</div><div className="small">{target ? [target.date, target.place, target.value].filter(Boolean).join(", ") : f.claim || T.fix.nothingRecorded}</div></div>
+        <div><div className="eyebrow">{T.fix.treeSays}</div><div className="small">{target ? [target.dateDisplay || target.date, target.place, target.value].filter(Boolean).join(", ") : f.claim || T.fix.nothingRecorded}</div></div>
         <div><div className="eyebrow">{T.fix.recordSays}</div><div className="small">{f.finding}</div></div>
       </div>
       {isName ? (
         <div className="filters"><input name="given" placeholder={T.fix.given} /><input name="surname" placeholder={T.fix.surname} />
           <select name="ntype" defaultValue=""><option value="">{T.fix.nameKind}</option><option value="birth">{T.fix.nameKinds.birth}</option><option value="married">{T.fix.nameKinds.married}</option><option value="also known as">{T.fix.nameKinds.aka}</option></select></div>
       ) : (
-        <div className="filters"><b style={{ minWidth: 110 }}>{type}</b>
+        <div className="filters"><b style={{ minWidth: 110 }}>{S.common.eventTypes[type] || type}</b>
           <input name="date" defaultValue={target ? target.date || "" : ""} placeholder={T.fix.date} />
           <input name="place" list="fx-places" defaultValue={target ? target.place || "" : ""} placeholder={T.fix.place} style={{ flex: 1, minWidth: 200 }} /><PlaceOptions id="fx-places" />
           <input name="value" defaultValue={target ? target.value || "" : ""} placeholder={T.fix.detail} /></div>

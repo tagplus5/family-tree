@@ -9,7 +9,36 @@ export function fold(s: unknown): string {
     .replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/[øǿ]/g, "o").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ı/g, "i");
 }
 
-const words = (s: string) => fold(s).match(/[a-z0-9]+/g) || [];
+// Keep separators at their original offsets. A query phrase may use any punctuation between words.
+export const searchText = (s: string) => fold(s).replace(/ʼ/g, "'");
+const words = (s: string) => searchText(s).match(/[\p{L}\p{N}]+/gu) || [];
+
+/** Only letters and numbers from the query enter the expression. */
+export function wordPattern(term: string) {
+  const pattern = words(term).join(String.raw`[^\p{L}\p{N}]+`);
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${pattern}`, "gu");
+}
+
+/** Most folding preserves offsets. Only expansions and decomposed accents need a map to the source. */
+export function sourceRange(text: string, start: number, length: number, folded = searchText(text)): [number, number] {
+  if (text.length === folded.length && !/[\u0300-\u036f]/.test(text)) return [start, start + length];
+  // Skip whole blocks before the match. Long notes can contain many expanded ligatures.
+  let pos = 0, offset = 0;
+  while (pos + 256 < start && offset + 256 < text.length) {
+    const next = pos + fold(text.slice(offset, offset + 256)).length;
+    if (next >= start) break;
+    pos = next;
+    offset += 256;
+  }
+  let from = offset, end = offset;
+  for (const part of text.slice(offset).matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    if (pos === start) from = offset + part.index;
+    pos += fold(part[0]).length;
+    end = offset + part.index + part[0].length;
+    if (pos >= start + length) break;
+  }
+  return [from, end];
+}
 
 // ---------------------------------------------------------------- Daitch–Mokotoff Soundex
 // The phonetic code made for Jewish and Central/Eastern European surnames: six digits, and some letters give two
@@ -93,7 +122,7 @@ export type Kind = "person" | "story" | "finding" | "todo" | "source";
 export type How = "exact" | "sounds" | "close";
 /** Field keys; the site and the MCP server label them. */
 export type Field = "name" | "fact" | "note" | "citation" | "status" | "title" | "text" | "where" | "outcome" | "transcript";
-type Doc = { kind: Kind; id: string; title: string; person?: string; private?: boolean; fields: { field: Field; text: string; name?: boolean }[] };
+type Doc = { kind: Kind; id: string; title: string; person?: string; private?: boolean; fields: { field: Field; text: string; name?: boolean; original?: string }[] };
 export type Index = { docs: Doc[]; names: Map<string, { codes: string[] }> };
 
 const cleanStory = (s: string) => String(s || "").replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1")
@@ -102,7 +131,7 @@ const join = (...xs: unknown[]) => xs.filter((x) => x !== undefined && x !== nul
 const citeText = (c: any) => join(c && c.title, c && c.page, c && c.text, c && c.note);
 
 /** Builds the search index for one scoped tree. Cheap enough to rebuild whenever the tree changes. */
-export function buildIndex(tree: any): Index {
+export function buildIndex(tree: any, eventTypes?: Record<string, string>, eventLabels?: Record<string, string>): Index {
   const docs: Doc[] = [];
   const R = tree.research || {};
   const people = tree.people || {};
@@ -114,7 +143,13 @@ export function buildIndex(tree: any): Index {
     for (const n of names) fields.push({ field: "name", text: n, name: true });
     if (!p.private) {
       for (const e of [...(p.events || []), ...(famEvents[p.id] || [])]) {
-        fields.push({ field: "fact", text: join(e.type, e.date, e.place, e.value) });
+        const original = join(e.type, e.date, e.place, e.value);
+        const label = eventTypes && Object.hasOwn(eventTypes, e.type) ? eventTypes[e.type] : e.type;
+        const text = eventTypes ? join(label, e.dateDisplay || e.date, e.place, e.value) : original;
+        // A localized label and the original fact are two ways to find the same visible record.
+        fields.push(text === original ? { field: "fact", text } : { field: "fact", text, original });
+        const alternate = eventLabels && Object.hasOwn(eventLabels, e.type) && eventLabels[e.type];
+        if (alternate && alternate !== label) fields.push({ field: "fact", text: join(alternate, e.dateDisplay || e.date, e.place, e.value) });
         if (e.note) fields.push({ field: "note", text: e.note });
         for (const c of e.citations || []) fields.push({ field: "citation", text: citeText(c) });
       }
@@ -152,7 +187,7 @@ export type Hit = { kind: Kind; id: string; title: string; person?: string; priv
 /** Splits a query into terms; "quoted phrases" stay together. */
 export function terms(q: string): string[] {
   const out: string[] = [];
-  String(q || "").replace(/"([^"]+)"|(\S+)/g, (_, phrase, word) => { const t = fold(phrase || word).replace(/[^a-z0-9 ]+/g, " ").trim(); if (t) out.push(t); return ""; });
+  String(q || "").replace(/"([^"]+)"|(\S+)/g, (_, phrase, word) => { const t = words(phrase || word).join(" "); if (t) out.push(t); return ""; });
   return out;
 }
 
@@ -169,21 +204,11 @@ function variants(ix: Index, term: string): Map<string, How> {
   return out;
 }
 
-function snippet(text: string, at: number, len: number, width = 140): string {
+function snippet(text: string, folded: string, at: number, len: number, width = 140): string {
   if (text.length <= width) return text;
+  if (at) [at] = sourceRange(text, at, len, folded);
   const start = Math.max(0, Math.min(at - Math.floor((width - len) / 2), text.length - width));
   return (start > 0 ? "…" : "") + text.slice(start, start + width).trim() + (start + width < text.length ? "…" : "");
-}
-
-/** Where a folded term starts a word in folded text, or -1. Folding keeps one character per character for the
- *  scripts in a family tree, apart from ß/æ/œ, so the position is close enough to cut a snippet from the original. */
-function findWord(folded: string, term: string): number {
-  let i = folded.indexOf(term);
-  while (i >= 0) {
-    if (i === 0 || !/[a-z0-9]/.test(folded[i - 1])) return i;
-    i = folded.indexOf(term, i + 1);
-  }
-  return -1;
 }
 
 const WEIGHT: Record<How, number> = { exact: 1, sounds: 0.6, close: 0.45 };
@@ -196,12 +221,13 @@ export type SearchOptions = { kinds?: Kind[]; limit?: number; variants?: boolean
 export function search(ix: Index, q: string, opts: SearchOptions = {}): Hit[] {
   const ts = terms(q);
   if (!ts.length) return [];
+  const patterns = ts.map(wordPattern);
   const useVariants = opts.variants !== false;
   const vars = ts.map((t) => (useVariants ? variants(ix, t) : new Map<string, How>()));
   const hits: Hit[] = [];
   for (const d of ix.docs) {
     if (opts.kinds && !opts.kinds.includes(d.kind)) continue;
-    const folded = d.fields.map((f) => fold(f.text));
+    const folded = d.fields.map((f) => searchText(f.text));
     let score = 0;
     const matches: Match[] = [];
     let all = true;
@@ -210,10 +236,12 @@ export function search(ix: Index, q: string, opts: SearchOptions = {}): Hit[] {
       d.fields.forEach((f, j) => {
         if (opts.namesOnly && !f.name) return;
         const fw = FIELD_WEIGHT[f.field] || 1;
-        const at = findWord(folded[j], ts[k]);
-        if (at >= 0) {
+        const pattern = patterns[k];
+        pattern.lastIndex = 0;
+        const match = pattern.exec(folded[j]);
+        if (match || (f.original && pattern.test(searchText(f.original)))) {
           const s = fw * WEIGHT.exact * (folded[j].length === ts[k].length ? 1.5 : 1);
-          if (!best || s > best.s) best = { m: { field: f.field, snippet: snippet(f.text, at, ts[k].length), how: "exact" }, s };
+          if (!best || s > best.s) best = { m: { field: f.field, snippet: snippet(f.text, folded[j], match?.index ?? 0, match?.[0].length ?? ts[k].length), how: "exact" }, s };
         } else if (f.name && vars[k].size) {
           for (const w of f.text.match(/[\p{L}\p{N}]+/gu) || []) {
             const how = vars[k].get(fold(w));

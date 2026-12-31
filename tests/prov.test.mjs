@@ -78,6 +78,26 @@ test("edits keep their sources; provenance chains versions, agents and evidence"
   assert.equal(hist[0].sources[0].url, "https://example.org/r/1");
 });
 
+test("history and provenance keep source titles and links but respect hidden notes", async () => {
+  const viewer = "quiet@example.test";
+  const source = { title: "Example document", url: "https://example.org/r/2", note: "Example evidence note" };
+  const edit = await call("POST", "/api/edit", { as: EDITOR, body: { tree: "all", reason: "Example correction", sources: [source],
+    ops: [{ op: "event.update", entity: "person", id: pid, fid, set: { note: "Changed event note" } }] } });
+  assert.equal(edit.status, 200);
+  await call("PUT", "/api/admin/views/no-notes", { body: { name: "No notes", filter: { notes: false } } });
+  await call("PUT", "/api/admin/grants", { body: { principal: viewer, tree_id: "all", role: "editor", view_id: "no-notes" } });
+  for (const as of [viewer, EDITOR]) {
+    const { doc } = await prov(as);
+    const history = await call("GET", "/api/history?tree=all&id=" + pid, { as });
+    assert.equal(history.status, 200);
+    for (const response of [history.data, doc]) {
+      const text = JSON.stringify(response);
+      assert.ok(text.includes(source.title) && text.includes(source.url));
+      assert.equal(text.includes(source.note), as === EDITOR);
+    }
+  }
+});
+
 test("members see provenance without email addresses; strangers see nothing", async () => {
   const { doc } = await prov(MEMBER);
   assert.ok(!JSON.stringify(doc).includes("@example.test"), "no emails for members");

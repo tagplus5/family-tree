@@ -2,15 +2,15 @@ import { Fragment } from "react";
 import { Link } from "react-router";
 import { useData } from "../data";
 import { useTitle } from "../lib";
-import { S } from "../../../strings/index.ts";
+import { useStrings } from "../i18n";
 
-const T = S.browse.about;
 const LEVELS = ["verified", "partly-verified", "unverified", "disputed"] as const;
 
 /** Catalog text with code spans: even items are text, odd items are code. */
 const Code = ({ parts }: { parts: readonly string[] }) => <>{parts.map((t, i) => (i % 2 ? <code key={i}>{t}</code> : <Fragment key={i}>{t}</Fragment>))}</>;
 
 export function About() {
+  const S = useStrings(), T = S.browse.about;
   const { D } = useData();
   useTitle(T.title);
   return (

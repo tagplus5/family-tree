@@ -4,25 +4,25 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { useData } from "../../data";
-import { eventLabel } from "../../tree";
-import { placeIndex, yearOf } from "../../places";
+import { useLabels, useStrings } from "../../i18n";
+import { placeIndex } from "../../places";
 import { useBrowse, type BEvent } from "../browse/shared";
 import { cssVar, el, useLeaflet } from "../browse/useLeaflet";
 import { usePerson } from "./context";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.places.person;
 
 interface Stop { key: string; name: string; lat: number; lng: number; first: number; what: string[]; docs: number }
 
 export function PlacesCard() {
+  const S = useStrings();
+  const T = S.places.person;
+  const { eventLabel, shortYear } = useLabels();
   const { D, people } = useBrowse();
   const { live } = useData();
   const { id, p } = usePerson();
   const navigate = useNavigate();
   const nav = useRef(navigate);
   nav.current = navigate;
-  const { index, byText } = placeIndex(D, people);
+  const { index, byText } = placeIndex(D, people, S.locale);
 
   const { stops, loose } = useMemo(() => {
     const out = new Map<string, Stop>();
@@ -35,7 +35,7 @@ export function PlacesCard() {
       if (!k || !index[k]) { loose.add(e.place); continue; }
       const s = out.get(k) || { key: k, name: index[k].name, lat: index[k].lat, lng: index[k].lng, first: Infinity, what: [], docs: 0 };
       s.first = Math.min(s.first, e.sort || Infinity);
-      const y = yearOf(e);
+      const y = shortYear(e) || e.dateDisplay;
       s.what.push(`${eventLabel(e)}${y ? ` ${y}` : ""}`);
       out.set(k, s);
     }
@@ -45,10 +45,11 @@ export function PlacesCard() {
       s.docs++;
       out.set(k, s);
     }
-    return { stops: [...out.values()].sort((a, b) => a.first - b.first || a.name.localeCompare(b.name)), loose: [...loose] };
-  }, [D, id, p, index, byText]);
+    return { stops: [...out.values()].sort((a, b) => a.first - b.first || a.name.localeCompare(b.name, S.locale)), loose: [...loose] };
+  }, [D, id, p, index, byText, eventLabel, shortYear, S.locale]);
 
   const box = useRef<HTMLDivElement>(null);
+  const fitted = useRef<unknown>(null);
   const { M, status } = useLeaflet(box, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
   useEffect(() => {
     if (!M || !stops.length) return;
@@ -63,6 +64,9 @@ export function PlacesCard() {
       m.on("add", () => { const n = m.getElement(); if (n) { n.textContent = String(i + 1); n.style.setProperty("--bc", col); } });
       m.bindTooltip(el("span", {}, `${i + 1}. ${s.name}`)).on("click", () => nav.current(`/place/${s.key}`)).addTo(layer);
     });
+    // The map stays mounted when the event labels change. Preserve the viewer's zoom and position.
+    if (fitted.current === M.map) return;
+    fitted.current = M.map;
     if (stops.length === 1) M.map.setView([stops[0].lat, stops[0].lng], 8, { animate: false });
     else M.map.fitBounds(stops.map((s) => [s.lat, s.lng]), { padding: [22, 22], maxZoom: 9, animate: false });
   }, [M, stops]); // eslint-disable-line react-hooks/exhaustive-deps
