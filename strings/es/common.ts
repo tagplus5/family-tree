@@ -42,7 +42,7 @@ export const common = {
       loadFailed: "No se pudo cargar el idioma elegido. Guarda los cambios y vuelve a cargar la página para intentarlo de nuevo.",
     },
     treeSwitch: "Árbol genealógico",
-    preview: { before: "Así ven el árbol quienes usan la vista «", after: "».", exit: "Salir de la vista previa" },
+    preview: { storage: "Permite el acceso al almacenamiento de sesión para cambiar la vista previa.", before: "Así ven el árbol quienes usan la vista «", after: "».", exit: "Salir de la vista previa" },
     footer: { meta: (people: number, built: string) => `${count("es", people, "persona", "personas")} · datos generados el ${built}`, about: "Cómo funciona este sitio" },
   },
   site: { title: "Historia familiar", familyName: "Nuestra familia", eyebrow: "Una historia familiar que seguimos escribiendo", lede: "" },

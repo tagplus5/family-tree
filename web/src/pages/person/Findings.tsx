@@ -4,9 +4,9 @@ import { useEffect, useRef } from "react";
 import { useData } from "../../data";
 import { provenance } from "../../../../strings/en/provenance.ts";
 import { CitationFields, fillCitation, findingCitations, readCitation } from "../../ops";
-import { useLabels, useStrings } from "../../i18n";
+import { reloadPage, useLabels, useStrings } from "../../i18n";
 import { Finding, useWho } from "../../ui";
-import { EVENT_TYPE_FOR_FIELD, reloadPage, usePerson } from "./context";
+import { EVENT_TYPE_FOR_FIELD, usePerson } from "./context";
 import { VerifyForm } from "./LifeEvents";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
 

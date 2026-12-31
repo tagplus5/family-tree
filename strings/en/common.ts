@@ -40,7 +40,7 @@ export const common = {
       loadFailed: "Couldn’t load the selected language. Save your changes, then reload the page to try again.",
     },
     treeSwitch: "Family tree",
-    preview: { before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
+    preview: { storage: "Allow session storage to change the preview.", before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
     footer: { meta: (people: number, built: string) => `${plural(people, "person", "people")} · data built ${built}`, about: "How this site works" },
   },
   /** Defaults for the tree's own config (research.json → site), which replaces them. */

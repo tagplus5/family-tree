@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useData } from "../../data";
-import { useLabels, useStrings } from "../../i18n";
+import { reloadPage, useLabels, useStrings } from "../../i18n";
 import { PersonLink, isUnknown } from "../../lib";
 import { Diff, OpText, stripImage } from "../../ops";
 import { useWho } from "../../ui";
-import { reloadPage, usePerson } from "./context";
+import { usePerson } from "./context";
 import { PathChain } from "./Graph";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
 import { formatDate } from "../../../../strings/format.ts";

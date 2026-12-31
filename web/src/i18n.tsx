@@ -31,6 +31,14 @@ async function saveLanguage(locale: Locale, account: Account | null) {
   if (!response.ok || (await response.json()).uiLocale !== locale) throw new Error();
 }
 
+// The whole document shares one language. An edit may finish while its catalog or preference is in flight.
+let pendingChoice: Promise<void> | undefined;
+
+export async function reloadPage() {
+  await pendingChoice;
+  location.reload();
+}
+
 type Failure = { locale: Locale; message: "loadFailed" | "saveFailed" };
 interface Language {
   strings: SiteStrings;
@@ -58,8 +66,11 @@ export function LanguageProvider({ initial, account, unavailable, children }: {
   const [failure, setFailure] = useState<Failure | null>(unavailable ? { locale: unavailable, message: "loadFailed" } : null);
   useLayoutEffect(() => { document.documentElement.lang = strings.locale; }, [strings]);
 
-  async function choose(locale: Locale) {
-    if (busy) return;
+  function choose(locale: Locale) {
+    return pendingChoice ??= applyChoice(locale).finally(() => { pendingChoice = undefined; setBusy(false); });
+  }
+
+  async function applyChoice(locale: Locale) {
     setBusy(true);
     setFailure(null);
     try {
@@ -71,7 +82,7 @@ export function LanguageProvider({ initial, account, unavailable, children }: {
       await saveLanguage(locale, account);
     } catch {
       setFailure({ locale, message: "saveFailed" });
-    } finally { setBusy(false); }
+    }
   }
   return <Context.Provider value={{ strings, helpers, busy, failure, choose, dismiss: () => setFailure(null) }}>{children}</Context.Provider>;
 }

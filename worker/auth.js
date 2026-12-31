@@ -42,13 +42,15 @@ export async function identify(request, env, { extraAud = [] } = {}) {
   }
 }
 
+export const configuredOwners = (env) =>
+  new Set((env.OWNER_EMAIL || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean));
+
 /** Everything the app needs to know about the caller. No grant and not the owner means no trees. */
 export async function resolveAccess(env, ident) {
   const principal = ident.principal;
   const member = await env.DB.prepare("SELECT * FROM members WHERE principal = ?").bind(principal).first();
-  const ownerEmails = (env.OWNER_EMAIL || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   const kind = ident.kind === "agent" || member?.kind === "agent" ? "agent" : "person";
-  const isOwner = kind === "person" && (ownerEmails.includes(principal) || !!member?.is_owner);
+  const isOwner = kind === "person" && (configuredOwners(env).has(principal) || !!member?.is_owner);
   const trees = (await env.DB.prepare("SELECT id, name, definition FROM trees ORDER BY rowid").all()).results;
   let grants;
   if (isOwner) {

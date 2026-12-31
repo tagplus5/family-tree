@@ -6,7 +6,7 @@ import { Link, useLocation } from "react-router";
 import { ApiError, store, useData } from "./data";
 import { Diff, OpText } from "./ops";
 import type { Tree } from "./types";
-import { useStrings } from "./i18n";
+import { reloadPage, useStrings } from "./i18n";
 
 const POLL_MS = 1000;
 
@@ -65,7 +65,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
   const loc = useLocation();
   const [open, setOpen] = useState(() => !!store.get("chat:open", "sessionStorage"));
   const [state, setState] = useState<State>(EMPTY);
-  const [previews, setPreviews] = useState<Record<number, ReactNode>>({});
+  const [previews, setPreviews] = useState<Record<number, { touched: any[] } | { error: string }>>({});
   const [draft, setDraft] = useState(() => store.get(`${key}:draft`, "sessionStorage") || "");
   const [deciding, setDeciding] = useState<number | null>(null);
   const chatId = useRef<string | null>(store.get(key));
@@ -131,11 +131,11 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       if (ch.status !== "pending" || asked.current.has(ch.id)) continue;
       asked.current.add(ch.id);
       api<{ touched: any[] }>("POST", "edit/preview", { ops: ch.ops }).then(
-        (r) => setPreviews((p) => ({ ...p, [ch.id]: <Diff changes={r.touched} /> })),
-        (e) => setPreviews((p) => ({ ...p, [ch.id]: <><span className="sev-error">{T.cantApply(e.message)}</span><ol>{ch.ops.map((o, i) => <li key={i}><OpText o={o} /></li>)}</ol></> })),
+        (r) => setPreviews((p) => ({ ...p, [ch.id]: r })),
+        (e) => setPreviews((p) => ({ ...p, [ch.id]: { error: e.message } })),
       );
     }
-  }, [state.changes, api, T]);
+  }, [state.changes, api]);
 
   // keep the log scrolled to the end unless the editor scrolled up
   useEffect(() => { const el = log.current; if (el && (stick.current || sending.current)) el.scrollTop = el.scrollHeight; });
@@ -160,7 +160,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
     try {
       await api("POST", `chat/changes/${id}/${action}`, {});
       // the page's data was loaded before the change: reload it to show the result (the panel reopens as it was)
-      if (action !== "dismiss") { location.reload(); return; }
+      if (action !== "dismiss") { void reloadPage(); return; }
     } catch (e) { note((e as Error).message); }
     setDeciding(null);
     await load();
@@ -172,14 +172,18 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
 
   function changeCard(ch?: Change) {
     if (!ch) return null;
-    const st = ch.status, off = deciding === ch.id;
+    const st = ch.status, off = deciding === ch.id, preview = previews[ch.id];
     return (
       <div key={`c${ch.id}`} className={`chat-change st-${st}`} data-change={ch.id}>
         <div className="small chat-change-head"><b>{HEAD[st] || st}</b> <span className="muted">#{ch.id}</span></div>
         <div className="chat-change-sum"><LinkIds text={ch.summary || ""} D={D} /></div>
         <div className="small muted">{T.why}<LinkIds text={ch.reason || ""} D={D} />
           {(ch.sources || []).length > 0 && <><br />{T.source}{(ch.sources || []).map((s, i) => <Fragment key={i}>{i > 0 && " · "}{s.url ? <a href={s.url} target="_blank" rel="noopener">{s.title || s.url}</a> : s.title}</Fragment>)}</>}</div>
-        {st === "pending" && <div className="chat-diff small">{previews[ch.id] ?? <span className="muted">{T.working}</span>}</div>}
+        {st === "pending" && <div className="chat-diff small">
+          {!preview ? <span className="muted">{T.working}</span> : "error" in preview
+            ? <><span className="sev-error">{T.cantApply(preview.error)}</span><ol>{ch.ops.map((o, i) => <li key={i}><OpText o={o} /></li>)}</ol></>
+            : <Diff changes={preview.touched} />}
+        </div>}
         {ch.error && <div className="small sev-error">{ch.error}</div>}
         {st === "pending" && <div className="btn-row"><button className="btn primary" disabled={off} onClick={() => decide(ch.id, "apply")}>{T.apply}</button><button className="btn" disabled={off} onClick={() => decide(ch.id, "dismiss")}>{T.dismiss}</button></div>}
         {st === "applied" && <div className="btn-row"><button className="btn" disabled={off} onClick={() => decide(ch.id, "undo")}>{T.undo}</button></div>}

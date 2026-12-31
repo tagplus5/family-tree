@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createPortal } from "react-dom";
 import { Link, useSearchParams } from "react-router";
 import { Marked } from "marked";
-import { useStrings } from "../../i18n";
+import { reloadPage, useStrings } from "../../i18n";
 import { useData } from "../../data";
 import { provenance } from "../../../../strings/en/provenance.ts";
 import { documentType, documentUrl } from "../../documents";
 import { PersonLink, isUnknown } from "../../lib";
-import { reloadPage, usePerson } from "./context";
+import { usePerson } from "./context";
 
 type DocumentType = NonNullable<ReturnType<typeof documentType>>;
 type DocumentItem = { file: string; caption: string; source?: string };
