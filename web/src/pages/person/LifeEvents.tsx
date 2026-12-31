@@ -34,7 +34,8 @@ export function buildTimeline(D: Tree, id: string, S: SiteStrings) {
   // Sort keys are estimates. Each recorded fact keeps its own link, citations and review.
   const notes: any[] = [], noteIdx = new Map<string, number>();
   const cite = (c: any) => {
-    const key = [c.source, c.title, c.url, c.page].map((x) => x || "").join("|");
+    // Different extracts and evidence assessments can refer to the same page.
+    const key = JSON.stringify(c);
     if (!noteIdx.has(key)) { notes.push(c); noteIdx.set(key, notes.length); }
     return noteIdx.get(key)!;
   };

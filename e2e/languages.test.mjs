@@ -248,11 +248,13 @@ test("compact dates keep partial-year cutoffs that match the same calendar year"
 test("the localized timeline keeps conflicting dates, their evidence and the selected fact separate", async (t) => {
   const page = await open(t, "timeline", "en", "/person/I4?fact=e91", extendTree((D) => {
     const event = { type: "Birth", place: "Example Place" };
+    const source = { title: "Example register", page: "2" };
+    const first = { ...source, text: "First of May" };
     D.people.I4.events = [
-      { ...event, fid: "e90", date: "1 May 1905", dateDisplay: "1 May 1905", sort: 19050501, dateParts: { day: 1, month: 5, year: 1905 } },
+      { ...event, fid: "e90", date: "1 May 1905", dateDisplay: "1 May 1905", sort: 19050501, dateParts: { day: 1, month: 5, year: 1905 }, citations: [first] },
       { ...event, fid: "e91", date: "2 May 1905", dateDisplay: "2 May 1905", sort: 19050502, dateParts: { day: 2, month: 5, year: 1905 },
-        citations: [{ title: "Example register" }] },
-      { ...event, fid: "e92", date: "1900-1910", dateDisplay: "1900–1910", sort: 19050615,
+        citations: [{ ...source, text: "Second of May" }] },
+      { ...event, fid: "e92", date: "1900-1910", dateDisplay: "1900–1910", sort: 19050615, citations: [first],
         dateParts: { year: 1900, end: { year: 1910 }, qualifier: "range" } },
       { ...event, fid: "e93", date: "Season unknown", dateDisplay: "Season unknown", sort: null },
     ];
@@ -261,8 +263,12 @@ test("the localized timeline keeps conflicting dates, their evidence and the sel
   for (const [locale, month] of [["en", "May"], ["ru", "мая"], ["uk", "травня"], ["es", "de mayo de"]]) {
     if (locale !== "en") await choose(page, locale);
     assert.deepEqual(await rows.locator(".t-date").allTextContents(), [`1 ${month} 1905`, `2 ${month} 1905`, "1900–1910", "Season unknown"]);
-    assert.equal(await rows.locator('.fact-target[data-fid="e91"] .cite').count(), 1);
-    assert.equal(await rows.locator(".cite").count(), 1);
+    const first = await rows.locator('[data-fid="e90"] .cite a').getAttribute("href");
+    const second = await rows.locator('.fact-target[data-fid="e91"] .cite a').getAttribute("href");
+    assert.notEqual(first, second);
+    assert.equal(await rows.locator('[data-fid="e92"] .cite a').getAttribute("href"), first);
+    assert.match(await page.locator(first).innerText(), /First of May/);
+    assert.match(await page.locator(second).innerText(), /Second of May/);
   }
 });
 
