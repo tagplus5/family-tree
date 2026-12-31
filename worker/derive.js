@@ -243,9 +243,9 @@ function dateParts(pd) {
 }
 
 // A sort key fills in a missing month or day. Diagnostics need the full set of possible dates.
-function dateBounds(parts) {
+function dateBounds(parts, includeEstimates = false) {
   const unknown = [-Infinity, Infinity];
-  if (!parts || parts.qualifier === "about") return unknown;
+  if (!parts || (!includeEstimates && parts.qualifier === "about")) return unknown;
   const last = parts.end || parts;
   const month = last.month || 12;
   const low = parts.year * 10000 + (parts.month || 1) * 100 + (parts.day || 1);
@@ -260,9 +260,11 @@ const recordedYear = (parts) => parts && !parts.qualifier && !parts.end ? parts.
 
 function completedYears(birth, event) {
   if (!recordedYear(birth) || !recordedYear(event)) return null;
-  const before = birth.month && event.month && (event.month < birth.month
-    || (event.month === birth.month && birth.day && event.day && event.day < birth.day));
-  return event.year - birth.year - (before ? 1 : 0);
+  const [firstBirth, lastBirth] = dateBounds(birth), [firstEvent, lastEvent] = dateBounds(event);
+  const years = event.year - birth.year;
+  const min = years - (firstEvent % 10000 < lastBirth % 10000 ? 1 : 0);
+  const max = years - (lastEvent % 10000 < firstBirth % 10000 ? 1 : 0);
+  return { min, max, value: min === max ? min : [min, max], label: min === max ? String(min) : `${min}–${max}` };
 }
 
 /** Display form of a parsed date (build.py fmt_date). */
@@ -461,10 +463,10 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       for (const c of kids) {
         const cb = P[c].birth;
         const age = completedYears(parentBirth, cb?.dateParts);
-        if (age != null && (age < lo || age > hi)) {
+        if (age && (age.max < lo || age.min > hi)) {
           issue(c, "error", "parent-age",
-            `${P[parentId].name} (b. ${py}) would be ${age} as ${role} at this birth (${cb.year}).`,
-            { name: issueName(P[parentId]), role, year: py, age, birth: cb.year });
+            `${P[parentId].name} (b. ${py}) would be ${age.label} as ${role} at this birth (${cb.year}).`,
+            { name: issueName(P[parentId]), role, year: py, age: age.value, birth: cb.year });
         }
       }
       const pd = P[parentId].death;
@@ -486,8 +488,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       for (const sp of [h, w]) {
         if (!sp) continue;
         const age = completedYears(P[sp].birth?.dateParts, marriage);
-        if (age != null && age < 14) issue(sp, "error", "marriage-age", `Would be ${age} at marriage (${pyStr(get(e, "date"))}) in family ${fid}.`,
-          { age, date: e.date, family: fid });
+        if (age && age.max < 14) issue(sp, "error", "marriage-age", `Would be ${age.label} at marriage (${pyStr(get(e, "date"))}) in family ${fid}.`,
+          { age: age.value, date: e.date, family: fid });
       }
     }
     // one parent here, but that parent is half of a couple in another family: the children are probably the couple's
@@ -510,8 +512,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       issue(pid, "error", "death-before-birth", "Death date is before birth date.");
     }
     const age = completedYears(birth, death);
-    if (age != null && age > 105) {
-      issue(pid, "warn", "age", `Would have lived ${age} years.`, { age });
+    if (age && age.min > 105) {
+      issue(pid, "warn", "age", `Would have lived ${age.label} years.`, { age: age.value });
     }
     for (const e of p.events) {
       if (!LIFE_EVENTS.has(e.type)) continue;
@@ -531,7 +533,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
     }
     for (const e of p.events) {
       if (!e.citations?.length) continue;
-      const earliest = dateBounds(eventParts(e))[0];
+      // Source checks use the recorded estimate and keep its qualifier in the warning.
+      const earliest = dateBounds(eventParts(e), true)[0];
       for (const c of e.citations) {
         const title = (c.source && has(sources, c.source) && sources[c.source].title) || c.title || "";
         if (!/census/i.test(title)) continue;
@@ -590,7 +593,7 @@ export function checkIssues(people, families, research = {}, sources = {}) {
     for (const [pid, p] of Object.entries(P)) {
       for (const e of p.events) {
         if (!get(e, "place") || !rx.test(e.place)) continue;
-        if (!rule.before || !pdate(e)?.year || dateBounds(eventParts(e))[1] < before * 10000 + 101) {
+        if (!rule.before || !pdate(e)?.year || dateBounds(eventParts(e), true)[1] < before * 10000 + 101) {
           issue(pid, "warn", "anachronistic-place", rule.message);
         }
       }

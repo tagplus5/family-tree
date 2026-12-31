@@ -133,10 +133,10 @@ def date_parts(pd):
     return parts
 
 
-def date_bounds(parts):
+def date_bounds(parts, include_estimates=False):
     """Use the possible calendar dates for diagnostics, separately from the sort key."""
     unknown = (-float("inf"), float("inf"))
-    if not parts or parts.get("qualifier") == "about":
+    if not parts or (not include_estimates and parts.get("qualifier") == "about"):
         return unknown
     last = parts.get("end", parts)
     month = last.get("month", 12)
@@ -158,10 +158,12 @@ def recorded_year(parts):
 def completed_years(birth, event):
     if not recorded_year(birth) or not recorded_year(event):
         return None
-    before = birth.get("month") and event.get("month") and (
-        event["month"] < birth["month"] or (event["month"] == birth["month"] and birth.get("day")
-                                            and event.get("day") and event["day"] < birth["day"]))
-    return event["year"] - birth["year"] - (1 if before else 0)
+    first_birth, last_birth = date_bounds(birth)
+    first_event, last_event = date_bounds(event)
+    years = event["year"] - birth["year"]
+    lo = years - int(first_event % 10000 < last_birth % 10000)
+    hi = years - int(last_event % 10000 < first_birth % 10000)
+    return {"min": lo, "max": hi, "value": lo if lo == hi else [lo, hi], "label": str(lo) if lo == hi else f"{lo}–{hi}"}
 
 
 def fmt_date(pd):
@@ -425,10 +427,10 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
             for c in f["children"]:
                 cb = P[c]["birth"]
                 age = completed_years(parent_birth, (cb or {}).get("dateParts"))
-                if age is not None and (age < lo or age > hi):
+                if age and (age["max"] < lo or age["min"] > hi):
                     issue(c, "error", "parent-age",
-                          f"{P[parent_id]['name']} (b. {py}) would be {age} as {role} at this birth ({cb['year']}).",
-                          name=issue_name(P[parent_id]), role=role, year=py, age=age, birth=cb["year"])
+                          f"{P[parent_id]['name']} (b. {py}) would be {age['label']} as {role} at this birth ({cb['year']}).",
+                          name=issue_name(P[parent_id]), role=role, year=py, age=age["value"], birth=cb["year"])
             pd = P[parent_id]["death"]
             if pd and pd["dateParts"]:
                 latest = date_bounds(pd["dateParts"])[1] + (10000 if role == "father" else 0)
@@ -446,10 +448,10 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 if not sp:
                     continue
                 age = completed_years((P[sp]["birth"] or {}).get("dateParts"), marriage)
-                if age is not None and age < 14:
+                if age and age["max"] < 14:
                     issue(sp, "error", "marriage-age",
-                          f"Would be {age} at marriage ({e.get('date')}) in family {fid}.",
-                          age=age, date=e["date"], family=fid)
+                          f"Would be {age['label']} at marriage ({e.get('date')}) in family {fid}.",
+                          age=age["value"], date=e["date"], family=fid)
         # one parent here, but that parent is half of a couple in another family: the children are probably the couple's
         if bool(h) != bool(w) and f["children"]:
             par = h or w
@@ -468,8 +470,8 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         if date_bounds(death)[1] < date_bounds(birth)[0]:
             issue(pid, "error", "death-before-birth", "Death date is before birth date.")
         age = completed_years(birth, death)
-        if age is not None and age > 105:
-            issue(pid, "warn", "age", f"Would have lived {age} years.", age=age)
+        if age and age["min"] > 105:
+            issue(pid, "warn", "age", f"Would have lived {age['label']} years.", age=age["value"])
         for e in p["events"]:
             if e["type"] not in LIFE_EVENTS:
                 continue
@@ -488,7 +490,8 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         for e in p["events"]:
             if not e.get("citations"):
                 continue
-            earliest = date_bounds(date_parts(e.get("pdate")))[0]
+            # Source checks keep the recorded estimate and its qualifier in the warning.
+            earliest = date_bounds(date_parts(e.get("pdate")), include_estimates=True)[0]
             for c in e["citations"]:
                 title = (S[c["source"]].get("title") if c.get("source") and c["source"] in S else None) or c.get("title") or ""
                 if not re.search("census", title, re.I):
@@ -533,7 +536,7 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 if not e.get("place") or not rx.search(e["place"]):
                     continue
                 pd = e.get("pdate")
-                if not rule.get("before") or not (pd or {}).get("year") or date_bounds(date_parts(pd))[1] < rule["before"] * 10000 + 101:
+                if not rule.get("before") or not (pd or {}).get("year") or date_bounds(date_parts(pd), include_estimates=True)[1] < rule["before"] * 10000 + 101:
                     issue(pid, "warn", "anachronistic-place", rule["message"])
 
     # ---------- places ----------

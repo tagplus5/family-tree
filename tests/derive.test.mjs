@@ -281,6 +281,35 @@ test("parent and marriage checks use the same bounds as the individual record", 
   }
 });
 
+test("a missing day cannot decide an age limit and a certain warning retains both possible ages", () => {
+  const people = {
+    M: { id: "M", names: [], sex: "F", famc: [], fams: ["F"], events: [
+      { type: "Birth", date: "DEC 1900" }, { type: "Death", date: "1 DEC 2006" },
+    ] },
+    C: { id: "C", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "1 DEC 1951" }] },
+    D: { id: "D", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "1 DEC 1952" }] },
+    P: { id: "P", names: [], sex: "F", fams: [], famc: [], events: [
+      { type: "Birth", date: "1900" }, { type: "Death", date: "2007" },
+    ] },
+  };
+  const families = { F: { id: "F", wife: "M", husband: null, children: ["C", "D"], events: [{ type: "Marriage", date: "1913" }] } };
+  for (const { issues } of buildBoth(people, families)) {
+    assert.deepEqual(issues.map((i) => [i.kind, i.person, i.params.age]), [
+      ["parent-age", "D", [51, 52]], ["marriage-age", "M", [12, 13]], ["age", "P", [106, 107]],
+    ]);
+    for (const i of issues) assert.match(i.message, new RegExp(i.params.age.join("–")));
+  }
+});
+
+test("census warnings retain a recorded estimate but never use a range midpoint", () => {
+  const events = ["abt 1960", "1940-1970", "BEF 1960", "AFT 1950", "1951-1959"].map((date) =>
+    ({ type: "Occupation", date, citations: [{ title: "1950 Example Census" }] }));
+  for (const { issues } of buildBoth({ A: { id: "A", names: [], sex: "M", famc: [], fams: [], events } })) {
+    const dates = issues.filter((i) => i.kind === "cited-after-record").map((i) => i.params.date);
+    assert.deepEqual(dates, ["abt 1960", "AFT 1950", "1951-1959"]);
+  }
+});
+
 test("duplicate death checks never promote a partial, qualified or invalid date to an exact day", () => {
   const dates = ["BEF MAR 1900", "14 MAR 1900", "MAR 1900", "15 MAR 1900", "31 APR 1900", "31 APR 1900",
     "3 JUN 1910", "3 Jun 1910", "ABT 3 JUN 1910", "FROM 3 JUN 1910"];

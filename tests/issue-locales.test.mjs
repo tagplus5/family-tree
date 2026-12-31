@@ -137,7 +137,7 @@ for (const locale of ["en", "ru", "uk", "es"]) {
       assert.match(messages("date-format"), /MAR.*unclear|unclear.*MAR/);
       assert.match(messages("cited-after-record"), /RES.*2025.*Example Census 1900/);
       assert.match(messages("misfiled-event"), /Birth of \[\[P\|Walter Example\]\]/);
-      assert.match(messages("parent-age"), /Walter Example/);
+      assert.match(messages("parent-age"), /Walter Example.*10–11/);
       assert.match(messages("born-after-parent-death"), { ru: /до .*1909/, uk: /до .*1909/, es: /antes de .*1909/ }[locale]);
     }
   });

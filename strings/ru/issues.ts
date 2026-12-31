@@ -1,8 +1,8 @@
 import { count } from "../format.ts";
-import { issueFormatter } from "../issue.ts";
+import { ageLabel, issueFormatter } from "../issue.ts";
 import { genealogy } from "./genealogy.ts";
 
-const years = (n: number) => count("ru", n, "год", "года", "лет");
+const years = ageLabel((n) => count("ru", n, "год", "года", "лет"));
 
 export const issues = {
   severity: { error: "Ошибка", warn: "Предупреждение", info: "Справка" } as Record<string, string>,

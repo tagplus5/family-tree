@@ -5,6 +5,10 @@ import type { DateParts, Genealogy } from "./genealogy.ts";
 type Name = string | { kind: "unknown" } | { kind: "missingGiven" | "anonymous"; surname: string };
 type DateValue = { date: string; dateParts?: DateParts };
 type Parent = "father" | "mother";
+type Age = number | [number, number];
+
+export const ageLabel = (years: (n: number) => string) => (age: Age) =>
+  Array.isArray(age) ? `${age[0]}–${years(age[1])}` : years(age);
 
 type Fields<N, D, P, O> = {
   "misfiled-event": { event: string; date: string | null; note: string };
@@ -14,11 +18,11 @@ type Fields<N, D, P, O> = {
   "multiple-parents": { parents: P };
   "married-surname": { surname: string };
   "sex-role": { family: string; role: "husband" | "wife" };
-  "parent-age": { name: N; role: Parent; year: number; age: number; birth: number };
+  "parent-age": { name: N; role: Parent; year: number; age: Age; birth: number };
   "born-after-parent-death": { name: N; role: Parent; birth: D; death: D };
-  "marriage-age": { age: number; date: string; family: string };
+  "marriage-age": { age: Age; date: string; family: string };
   "one-parent-family": { family: string; name: N; other: string };
-  age: { age: number };
+  age: { age: Age };
   "event-outside-life": { event: string; date: string; beforeBirth: boolean; year: number };
   "duplicate-event": { event: string; count: number };
   "cited-after-record": { event: string; date: string; year: number; title: string };
