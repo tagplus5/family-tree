@@ -9,7 +9,7 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "denied", "offline", "slow", "footer"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -107,6 +107,22 @@ test("an open desktop chat leaves the language choices accessible and keeps its 
   assert.equal(await draft.inputValue(), "Keep my draft");
   assert.deepEqual({ visible, focused: await page.locator("#language:focus").count(), loads },
     { visible: true, focused: 1, loads: 1 });
+});
+
+test("the header leaves an open tree profile and its zoom intact", async (t) => {
+  const page = await open(t, "chart", "en-US", "/tree/I1?view=fan&person=I1");
+  const name = await page.locator("#tree-profile-name").innerText(), url = page.url();
+  await page.locator('[data-z="in"]').click();
+  const transform = await page.locator("#tg").getAttribute("transform");
+  assert.ok(transform);
+  await page.locator("#language").click();
+  await page.keyboard.press("Escape");
+  for (const locale of ["ru", "uk", "es", "en"]) {
+    await choose(page, locale);
+    assert.equal(page.url(), url);
+    assert.equal(await page.locator("#tree-profile-name").innerText(), name);
+    assert.equal(await page.locator("#tg").getAttribute("transform"), transform);
+  }
 });
 
 test("a failed save can be retried on a small screen", async (t) => {
