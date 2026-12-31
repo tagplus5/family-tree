@@ -189,6 +189,8 @@ test("the English site and Python preview keep interval endpoints separate", () 
     "BET 1973 AND unknown": "BET 1973 AND unknown",
     "13/05/1990": "13/05/1990",
     "c. 1900": "c. 1900",
+    "c.١٩٠٠": "c. 1900",
+    "c.１９００": "c. 1900",
     "FROM MAR 1900": "FROM MAR 1900",
     "TO MAR 1900": "TO MAR 1900",
     "BET ABT 1900 AND 1910": "BET ABT 1900 AND 1910",

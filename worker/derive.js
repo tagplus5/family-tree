@@ -208,7 +208,7 @@ export function parseDate(raw) {
 }
 
 // Display prefixes must not affect bestEvent ranking or the birth year used by privacy checks.
-const DISPLAY_PREFIX = /^(c\.(?=\s|\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after)\b\.?)/iu;
+const DISPLAY_PREFIX = /^(c\.(?=\s|\p{Nd})|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after)\b\.?)/iu;
 
 // Sorting is best effort. Only display a structured date when every token is accounted for.
 function datePoint(pd, text = pd?.text) {
