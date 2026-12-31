@@ -323,6 +323,8 @@ export const api = {
     undoConflict: "Estos registros han cambiado desde entonces. Deshaz primero los cambios posteriores.",
     alreadyDecided: (status: string) => `El cambio ya tiene el estado ${status}.`,
     cantApply: (reason: string) => `Ya no se puede aplicar este cambio. ${reason}`,
+    tooManyOps: "Cada cambio admite hasta 50 operaciones. Divídelo en varios cambios.",
+    noDeletion: "No elimines personas. Usa person.merge para combinar duplicados.",
     alreadyInTree: "esta información ya figura en el árbol",
     changedMeanwhile: "Alguien modificó estos registros mientras tanto. Pide al asistente que vuelva a revisarlos.",
     files: {

@@ -1,7 +1,7 @@
 // The site's side of search (worker/textsearch.ts): one index per loaded tree, links to each kind of result, and
 // highlighting of the words that matched. The tree is already scoped to the viewer, so results never go beyond it.
 import { Fragment, type ReactNode } from "react";
-import { buildIndex, searchText, sourceRange, startsWord, terms, type Hit, type Index } from "../../worker/textsearch.ts";
+import { buildIndex, searchText, sourceRange, wordPattern, terms, type Hit, type Index } from "../../worker/textsearch.ts";
 import type { Tree } from "./types";
 import type { SiteStrings } from "./i18n";
 
@@ -35,7 +35,9 @@ export function Marked({ text, q }: { text: string; q: string }): ReactNode {
   const ts = terms(q).filter((t) => t.length > 1);
   if (!ts.length) return text;
   const marks: [number, number][] = [];
-  for (const t of ts) for (let i = f.indexOf(t); i >= 0; i = f.indexOf(t, i + 1)) if (startsWord(f, i)) marks.push(sourceRange(text, i, t.length));
+  for (const t of ts) for (const match of f.matchAll(wordPattern(t))) {
+    marks.push(sourceRange(text, match.index, match[0].length, f));
+  }
   if (!marks.length) return text;
   marks.sort((a, b) => a[0] - b[0]);
   const out: ReactNode[] = [];

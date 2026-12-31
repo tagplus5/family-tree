@@ -29,6 +29,13 @@ function shape(value) {
   return typeof value === "function" ? `function/${value.length}` : typeof value;
 }
 
+test("each event type has a distinct label in the editor and change preview", async () => {
+  for (const locale of Object.keys(languages)) {
+    const labels = Object.values((await siteStrings(locale)).common.eventTypes);
+    assert.equal(new Set(labels).size, labels.length, locale);
+  }
+});
+
 for (const locale of Object.keys(languages).filter((code) => code !== "en")) {
   test(`${locale} loads a complete site catalog without Worker messages`, async () => {
     const site = await siteStrings(locale);
