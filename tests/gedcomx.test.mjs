@@ -32,8 +32,8 @@ async function fresh({ seed = true } = {}) {
   const env = makeEnv();
   migrate(env.DB, ROOT);
   if (seed) env.DB.execFile(seedSql);
-  const call = async (method, path, { as = OWNER, body, raw } = {}) => {
-    const res = await worker.fetch(new Request(`https://x.test${path}`, { method, headers: { "X-Dev-Principal": as, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} });
+  const call = async (method, path, { as = OWNER, body, locale } = {}) => {
+    const res = await worker.fetch(new Request(`https://x.test${path}`, { method, headers: { "X-Dev-Principal": as, ...(locale ? { "X-UI-Locale": locale } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} });
     const text = await res.text();
     let data; try { data = JSON.parse(text); } catch { data = text; }
     return { status: res.status, data, type: res.headers.get("Content-Type") };
@@ -178,7 +178,9 @@ test("import: our own export round-trips into an empty tree", async () => {
   assert.deepEqual(Object.keys(got.people).sort(), Object.keys(src.people).sort(), "persons, not record personas");
   assert.deepEqual(got.families, src.families, "the same families, rebuilt from relationships");
   for (const id of Object.keys(src.people)) assert.deepEqual(got.people[id].names, src.people[id].names);
-  assert.equal((await b.call("POST", "/api/admin/import.gedcomx", { body: doc })).status, 409, "never over an existing tree");
+  const conflict = await b.call("POST", "/api/admin/import.gedcomx", { body: doc, locale: "es" });
+  assert.equal(conflict.status, 409, "never over an existing tree");
+  assert.match(conflict.data.error, /árbol vacío/);
 });
 
 test("import: a file from another GEDCOM X app (no family grouping, gender, full-text names)", async () => {

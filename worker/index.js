@@ -30,7 +30,7 @@
  * filtered per tree and view in worker/scope.js before it leaves the Worker.
  */
 import { listHiddenStories } from "./hidden-stories.js";
-import { identify, resolveAccess, grantFor, can } from "./auth.js";
+import { identify, resolveAccess, configuredOwners, grantFor, can } from "./auth.js";
 import { HttpError, fail, json } from "./http.js";
 import { scopeFor, fullBundle, canReadDisclosure } from "./bundle.js";
 import * as Agent from "./agent/routes.js";
@@ -223,18 +223,21 @@ async function me(c) {
 }
 
 async function setLocale(c) {
-  const { principal, kind, grants, uiLocale } = c.access;
+  const { principal, kind, grants } = c.access;
   if (kind !== "person" || !grants.length) fail(403, S.api.auth.localeForbidden);
   const d = await body(c);
   if (!isLocale(d.locale) || Object.keys(d).length !== 1) fail(400, S.api.auth.invalidLocale);
-  if (d.locale !== uiLocale) {
-    // A grant can predate the member row. A preference and its audit entry do not change the tree version.
-    await c.env.DB.batch([
-      c.env.DB.prepare("INSERT INTO members (principal, created_at, ui_locale) VALUES (?, ?, ?) ON CONFLICT(principal) DO UPDATE SET ui_locale = excluded.ui_locale")
-        .bind(principal, now(), d.locale),
-      audit(c.env, { actor: principal, actorKind: kind, entityType: "member", entityId: principal, op: "set-locale" }),
-    ]);
-  }
+  // Compare inside the same transaction as the write. Concurrent pins must produce only one audit row.
+  const at = now();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO changes (at, actor, actor_kind, entity_type, entity_id, op)
+      SELECT ?, ?, ?, 'member', ?, 'set-locale'
+      WHERE NOT EXISTS (SELECT 1 FROM members WHERE principal = ? AND ui_locale = ?)`)
+      .bind(at, principal, kind, principal, principal, d.locale),
+    c.env.DB.prepare(`INSERT INTO members (principal, created_at, ui_locale) VALUES (?, ?, ?)
+      ON CONFLICT(principal) DO UPDATE SET ui_locale = excluded.ui_locale
+      WHERE members.ui_locale IS NOT excluded.ui_locale`).bind(principal, at, d.locale),
+  ]);
   return json({ uiLocale: d.locale });
 }
 
@@ -1047,6 +1050,9 @@ async function admin(c) {
   const q = (s) => c.env.DB.prepare(s).all().then((r) => r.results);
   const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"),
     q("SELECT principal, kind, display_name, person_id, is_owner, created_at, invited_by FROM members"), q("SELECT * FROM grants")]);
+  // A preference can create the first member row for an owner configured outside the database.
+  const owners = configuredOwners(c.env);
+  for (const member of members) if (member.kind === "person" && owners.has(member.principal)) member.is_owner = 1;
   return json({
     trees: trees.map((t) => ({ ...t, definition: parse(t.definition, {}) })),
     views: views.map((v) => ({ ...v, filter: parse(v.filter, {}) })), members, grants,

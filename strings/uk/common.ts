@@ -42,7 +42,7 @@ export const common = {
       loadFailed: "Не вдалося завантажити вибрану мову. Збережіть зміни й оновіть сторінку, щоб спробувати ще раз.",
     },
     treeSwitch: "Родинне дерево",
-    preview: { before: "Такий вигляд має дерево в режимі перегляду «", after: "».", exit: "Завершити попередній перегляд" },
+    preview: { storage: "Дозвольте доступ до сховища сеансу, щоб змінити режим перегляду.", before: "Такий вигляд має дерево в режимі перегляду «", after: "».", exit: "Завершити попередній перегляд" },
     footer: { meta: (people: number, built: string) => `${count("uk", people, "людина", "людини", "людей")} · дані підготовлено ${built}`, about: "Як працює сайт" },
   },
   site: { title: "Історія родини", familyName: "Наша родина", eyebrow: "Ми далі пишемо історію родини", lede: "" },
@@ -102,6 +102,7 @@ export const common = {
   unknown: "Невідомо",
 
   finding: {
+    fields: { name: "ім’я", parents: "батьки" },
     resolved: "закрито",
     keptAsIs: "без змін",
     confidence: (c: string) => `● ${c} впевненість`,
@@ -256,6 +257,9 @@ export const common = {
       person_history: "Перегляд історії змін", propose_change: "Підготовка зміни",
     },
     heads: { pending: "Запропонована зміна", applied: "Застосовано", dismissed: "Відхилено", superseded: "Замінено новішою чернеткою", failed: "Не вдалося застосувати", undone: "Скасовано" },
+    /** Notices in the conversation when a reply was stopped or failed. */
+    stopped: "Зупинено.",
+    replyFailed: "Помічнику не вдалося відповісти. Повторіть спробу. Якщо помилка повториться, перевірте журнали Worker.",
     noReply: "Помічник не відповів. Спробуйте ще раз трохи згодом.",
     unreachable: (err: string) => `Не вдалося зв’язатися з помічником: ${err}`,
     cantApply: (err: string) => `Поки що зміну неможливо застосувати: ${err}`,

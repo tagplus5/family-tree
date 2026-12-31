@@ -3,7 +3,7 @@
 // once nothing cites it.
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { useLabels, useStrings } from "../i18n";
+import { reloadPage, useLabels, useStrings } from "../i18n";
 import { formatDate } from "../../../strings/format.ts";
 import { documentType } from "../documents";
 import { useData } from "../data";
@@ -14,7 +14,7 @@ import { Linkify } from "../ui";
 import { DocumentLinks } from "./person/Attachments";
 import { SourceForm, useSourceChange } from "./sourceEdit";
 
-const go = (hash: string) => { location.hash = hash; location.reload(); };
+const go = (hash: string) => { location.hash = hash; void reloadPage(); };
 
 function CitationDetail({ c }: { c: any }) {
   const S = useStrings(), C = S.admin.sources.page.citation;
@@ -131,7 +131,7 @@ export function Source() {
           </div>
           {mode === "edit" && <SourceForm s={s} submit={editor ? X.save : X.sendSuggestion} onCancel={() => setMode("")} onSave={async (data, reason) => {
             const r = await change([{ op: "source.upsert", id, data }], reason);
-            if (r) location.reload();
+            if (r) void reloadPage();
           }} />}
           {mode === "merge" && (
             <form className="card sub filters" id="src-merge" onSubmit={async (ev) => {

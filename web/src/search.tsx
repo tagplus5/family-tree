@@ -1,7 +1,7 @@
 // The site's side of search (worker/textsearch.ts): one index per loaded tree, links to each kind of result, and
 // highlighting of the words that matched. The tree is already scoped to the viewer, so results never go beyond it.
 import { Fragment, type ReactNode } from "react";
-import { buildIndex, fold, startsWord, terms, type Hit, type Index } from "../../worker/textsearch.ts";
+import { buildIndex, searchText, sourceRange, startsWord, terms, type Hit, type Index } from "../../worker/textsearch.ts";
 import type { Tree } from "./types";
 import type { SiteStrings } from "./i18n";
 
@@ -12,7 +12,7 @@ const cache = new WeakMap<Tree, { locale: SiteStrings["locale"]; index: Index }>
 export function indexFor(D: Tree, S: SiteStrings): Index {
   const cached = cache.get(D);
   if (cached?.locale === S.locale) return cached.index;
-  const index = buildIndex(D, S.locale === "en" ? undefined : S.common.eventTypes);
+  const index = buildIndex(D, S.common.eventTypes, S.common.events);
   cache.set(D, { locale: S.locale, index });
   return index;
 }
@@ -29,14 +29,13 @@ export function hitPath(h: Hit): string {
   }
 }
 
-/** Text with the query's words marked. Folding keeps positions for almost every character; where it doesn't
- *  (ß, æ, œ), the text is shown unmarked rather than marked in the wrong place. */
+/** Mark the matching words without changing the displayed text. */
 export function Marked({ text, q }: { text: string; q: string }): ReactNode {
-  const f = fold(text);
+  const f = searchText(text);
   const ts = terms(q).filter((t) => t.length > 1);
-  if (!ts.length || f.length !== text.length) return text;
+  if (!ts.length) return text;
   const marks: [number, number][] = [];
-  for (const t of ts) for (let i = f.indexOf(t); i >= 0; i = f.indexOf(t, i + 1)) if (startsWord(f, i)) marks.push([i, i + t.length]);
+  for (const t of ts) for (let i = f.indexOf(t); i >= 0; i = f.indexOf(t, i + 1)) if (startsWord(f, i)) marks.push(sourceRange(text, i, t.length));
   if (!marks.length) return text;
   marks.sort((a, b) => a[0] - b[0]);
   const out: ReactNode[] = [];

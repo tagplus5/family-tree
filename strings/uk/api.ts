@@ -1,6 +1,6 @@
 // User-facing text: api. See strings/index.ts for the conventions.
 // The messages the Worker's API returns ({ error } and validation lists); the site shows them as they are.
-import { count } from "../format.ts";
+import { count, usd } from "../format.ts";
 
 const oneOf = (field: string, allowed: readonly string[]): string => `Допустимі значення для ${field}: ${allowed.join(", ")}`;
 
@@ -218,6 +218,7 @@ export const api = {
 
   /** Exports and imports (worker/index.js). */
   export: {
+    nonEmpty: "У базі даних уже є люди. Імпортувати дані можна лише в порожнє дерево.",
     editorsOnly: "Експортувати дані можуть лише редактори та власник.",
     ownerWholeDatabase: "Експортувати всю базу даних може лише власник.",
     gedcomxRequired: "Надішліть документ GEDCOM X у форматі JSON із полем persons.",
@@ -272,6 +273,14 @@ export const api = {
 
   /** Cloud research runs, profiles, quality reviews, stories, library and relatives (worker/agent/routes.js). */
   agentRuns: {
+    budget: (limit: number, chat: boolean) => `Денний бюджет ${chat ? "помічника" : "на ШІ"} (${usd("uk", limit)}) вичерпано. Він оновиться опівночі за UTC.`,
+    runLimit: (limit: number) => `Вичерпано денний ліміт запусків агентів (${limit}). Він оновиться опівночі за UTC.`,
+    dryRunOnly: "Застосувати можна лише рішення з пробного запуску.",
+    alreadyApplied: "Ці рішення вже застосовано.",
+    reviewEditorsOnly: "Лише редактори можуть застосувати результати перевірки.",
+    relativesTarget: (allowed: readonly string[]) => oneOf("looking_for", allowed),
+    relativesNamed: "Укажіть, якого родича ви шукаєте.",
+    relativesDepth: "Глибина пошуку має бути 1 або 2.",
     editorsOnly: "Запускати агентів-дослідників можуть лише редактори.",
     notSetUp: "Агентів-дослідників ще не налаштовано. Додайте їх до збірки Worker (npm run build:agents) і розгорніть її. Див. docs/agents/operations.md → Cloud research agents.",
     kindInvalid: "У полі kind вкажіть research, quality, story, library або relatives",
@@ -330,9 +339,6 @@ export const api = {
       imageOffset: "Зображення зчитуються повністю. Щоб розглянути окрему частину, укажіть її в параметрі focus.",
       budget: "Денний бюджет помічника на ШІ вичерпано.",
     },
-    /** Notices in the conversation when a reply was stopped or failed. */
-    stopped: "Зупинено.",
-    replyFailed: "Помічнику не вдалося відповісти. Повторіть спробу. Якщо помилка повториться, перевірте журнали Worker.",
   },
 
   /** Research batch validation (worker/research.js validateBatch); `at` is where in the batch, e.g. findings[0]. */

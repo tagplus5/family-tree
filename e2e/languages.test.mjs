@@ -9,11 +9,11 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "suggest", "search"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
-  for (const principal of ["editor", "chat"]) {
+  for (const principal of ["editor", "chat", "pending", "apply", "undo", "upload", "correct"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -75,6 +75,81 @@ test("event search follows the selected language on the same loaded tree", async
   assert.match(await results.innerText(), /Nacimiento/);
   await choose(page, "en");
   assert.equal(await results.innerText(), "");
+});
+
+function extendTree(change) {
+  return (page) => page.route(/\/api\/tree\?/, async (r) => {
+    const tree = await (await r.fetch()).json();
+    change(tree);
+    await r.fulfill({ json: tree });
+  });
+}
+
+test("search matches the labels seen on the page and highlights the original spelling", async (t) => {
+  const page = await open(t, "words", "en-US", "/search?q=Heimat&variants=0", extendTree((D) => {
+    D.people.I4.events.push({ type: "Heimat", value: "Sample" }, { type: "Residence", value: "Straße · Мар’яна" });
+  }));
+  const hits = page.locator("ol.search-hits").first();
+  const search = async (q) => {
+    await page.evaluate((q) => { location.hash = "#/search?q=" + encodeURIComponent(q) + "&variants=0"; }, `"${q}"`);
+    await hits.locator("mark").filter({ hasText: q.replace("'", "’") }).first().waitFor({ timeout: 2000 });
+  };
+  await search("Place of origin");
+  await choose(page, "ru");
+  await search("Проживание");
+  await search("Мар'яна");
+  assert.match(await hits.innerText(), /Straße · Мар’яна/);
+});
+
+test("place filters rebuild their alphabetical order after changing language", async (t) => {
+  const page = await open(t, "sort", "en-US", "/people", extendTree((D) => {
+    for (const [placeKey, place] of [["alpha", "Alfa"], ["beta", "Бета"]]) {
+      D.places[placeKey] = { name: place };
+      D.people.I4.events.push({ type: "Residence", place, placeKey });
+    }
+  }));
+  const labels = () => page.locator('#pf-pl option:is([value="alpha"],[value="beta"])').allTextContents();
+  assert.deepEqual(await labels(), ["Alfa", "Бета"]);
+  await page.locator("#pf-pl").selectOption("alpha");
+  await choose(page, "uk");
+  assert.deepEqual(await labels(), ["Бета", "Alfa"]);
+  assert.equal(await page.locator("#pf-pl").inputValue(), "alpha");
+});
+
+test("research findings translate known fields and preserve authored labels", async (t) => {
+  const page = await open(t, "fields", "ru", "/research/findings", extendTree((D) => {
+    for (const field of ["name", "parents", "Sample field"]) D.research.findings.push({
+      ...D.research.findings[0], id: field, field,
+    });
+  }));
+  const chips = await page.locator(".finding .f-head .chip").allTextContents();
+  for (const expected of ["Смерть", "Иммиграция", "имя", "родители", "Sample field"]) assert.ok(chips.includes(expected), JSON.stringify(chips));
+});
+
+test("changing a date in a translated form preserves the existing event type", async (t) => {
+  const page = await open(t, "correct", "en-US", "/person/I4");
+  await page.locator('[data-w="event"]').click();
+  const form = page.locator("#w-form"), fid = form.locator('select[name="fid"]');
+  const id = await fid.locator("option").filter({ hasText: "Death" }).first().getAttribute("value");
+  await fid.selectOption(id);
+  await form.locator('input[name="date"]').fill("1900");
+  await choose(page, "uk");
+  const pending = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/edit/preview");
+  await form.locator("button.primary").click();
+  const [op] = (await pending).postDataJSON().ops;
+  assert.equal(op.fid, id);
+  assert.deepEqual(op.set, { date: "1900" });
+  await page.locator('[data-w="event"]').click();
+  await fid.selectOption(id);
+  const type = form.locator('select[name="type"]');
+  assert.equal(await type.inputValue(), "Death");
+  await type.selectOption("Burial");
+  await choose(page, "es");
+  assert.equal(await type.inputValue(), "Burial");
+  const update = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/edit/preview");
+  await form.locator("button.primary").click();
+  const ops = (await update).postDataJSON().ops;
+  assert.deepEqual(ops.at(-1).set, { type: "Burial" });
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {
@@ -161,12 +236,14 @@ test("an open desktop chat leaves the language choices accessible and keeps its 
     await p.route("**/api/me", async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), ai: true } }));
     await p.route("**/api/chat/example?*", (r) => {
       loads++;
-      return r.fulfill({ json: { messages: [{ role: "user", text: "Earlier message" }], changes: [], busy: false } });
+      return r.fulfill({ json: { messages: [{ role: "user", text: "Earlier message" }, { role: "notice", notice: "stopped" }, { role: "notice", notice: "replyFailed" }], changes: [], busy: false } });
     });
   });
   await page.locator(".chat-fab").click();
   await page.locator(".chat-msg.me").waitFor();
   const draft = page.locator(".chat-form textarea");
+  const notices = page.locator(".chat-note");
+  assert.match((await notices.allTextContents()).join(" "), /Stopped.*couldn.t reply/);
   await draft.fill("Keep my draft");
   await page.locator("#language").press("Space");
   await page.keyboard.press("End");
@@ -179,6 +256,8 @@ test("an open desktop chat leaves the language choices accessible and keeps its 
   await saved;
   await page.locator('html[lang="es"] #language[aria-busy="false"]').waitFor();
   assert.equal(await draft.inputValue(), "Keep my draft");
+  assert.match((await notices.allTextContents()).join(" "), /Se detuvo.*no pudo responder/);
+  assert.equal(await page.locator(".chat-msg.me").innerText(), "Earlier message");
   assert.deepEqual({ visible, focused: await page.locator("#language:focus").count(), loads },
     { visible: true, focused: 1, loads: 1 });
 });
@@ -250,6 +329,17 @@ test("a failed preference does not block the rest of the page or leak into a new
   assert.equal(await lang(page), "es");
 });
 
+test("an account retry stays language neutral until the saved preference is known", async (t) => {
+  let requests = 0, indicator;
+  const page = await open(t, "recover", "uk-UA", "/people", (p) => p.route("**/api/me", async (r) => {
+    if (++requests === 1) return r.fulfill({ status: 503, json: {} });
+    indicator = await p.locator('p[aria-live="polite"]').innerText();
+    await r.continue();
+  }));
+  assert.equal(indicator, "…");
+  assert.equal(await lang(page), "uk");
+});
+
 test("a missing language download still opens the site in English without saving a fallback", async (t) => {
   let writes = 0;
   const page = await open(t, "offline", "ru-RU", "/people", async (p) => {
@@ -263,6 +353,24 @@ test("a missing language download still opens the site in English without saving
   await page.reload();
   await page.locator("#language").waitFor();
   assert.equal(await lang(page), "ru");
+});
+
+for (const step of ["catalog", "save"]) test(`a stalled language ${step} releases the controls and allows another choice`, async (t) => {
+  const pattern = step === "catalog" ? "**/assets/site-*.js" : "**/api/me/locale";
+  const request = Promise.withResolvers();
+  const page = await open(t, step, "en-US", "/people", async (p) => {
+    await p.clock.install();
+    await p.route(pattern, (r) => { request.resolve(r); }, { times: 1 });
+  });
+  await page.locator("#language").click();
+  await page.locator('#language-options [lang="es"]').click();
+  const route = await request.promise;
+  await page.clock.fastForward(31000);
+  await page.locator('.language-switch [role="alert"]').waitFor({ timeout: 1500 });
+  assert.equal(await lang(page), step === "catalog" ? "en" : "es");
+  await choose(page, "uk");
+  await route.abort().catch(() => {}); // The earlier preference request may already have been canceled.
+  assert.equal(await lang(page), "uk");
 });
 
 test("a slow save keeps the language active and prevents conflicting writes", async (t) => {
@@ -303,4 +411,145 @@ test("the standalone preview remembers a choice on this device only", async (t) 
   await page.locator("#language").waitFor();
   assert.equal(await lang(page), "es");
   assert.equal(writes, 0);
+});
+
+test("search suggestions stay on screen beside both header controls", async (t) => {
+  const page = await open(t, "other", "en-US", "/people", (p) => p.setViewportSize({ width: 428, height: 780 }));
+  await page.locator("#search").fill("Eva");
+  const box = await page.locator("#search-results").boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= 428, JSON.stringify(box));
+});
+
+async function withChange(t, principal, status, prepare) {
+  const page = await open(t, principal, "en-US", "/people", async (p) => {
+    await p.addInitScript(() => localStorage.setItem("chat:all", "pending"));
+    await p.route("**/api/me", async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), ai: true } }));
+    await p.route("**/api/chat/pending?*", (r) => r.fulfill({ json: {
+      messages: [{ role: "assistant", parts: [{ change: 8 }] }], changes: [{ id: 8, status, summary: "Example", ops: [] }], busy: false,
+    } }));
+    await prepare(p);
+  });
+  await page.locator(".chat-fab").click();
+  await page.locator('[data-change="8"]').waitFor();
+  return page;
+}
+
+test("a failed chat preview changes language without sending the edit again", async (t) => {
+  let previews = 0;
+  const page = await withChange(t, "pending", "pending", async (p) => {
+    await p.route("**/api/edit/preview?*", (r) => {
+      previews++;
+      return r.fulfill({ status: 400, json: { error: "Example detail" } });
+    });
+  });
+  const error = page.locator(".chat-diff .sev-error");
+  assert.match(await error.innerText(), /can't be applied.*Example detail/);
+  await choose(page, "es");
+  assert.match(await error.innerText(), /no se puede aplicar.*Example detail/);
+  assert.equal(previews, 1);
+});
+
+for (const action of ["apply", "undo"]) test(`chat ${action} waits for a concurrent language change before reloading`, async (t) => {
+  const decision = Promise.withResolvers(), language = Promise.withResolvers();
+  const page = await withChange(t, action, action === "apply" ? "pending" : "applied", async (p) => {
+    await p.route("**/api/edit/preview?*", (r) => r.fulfill({ json: { touched: [] } }));
+    await p.route(`**/api/chat/changes/8/${action}?*`, async (r) => {
+      await decision.promise;
+      await r.fulfill({ json: {} });
+    });
+    const pause = action === "apply" ? "**/assets/site-*.js" : "**/api/me/locale";
+    await p.route(pause, async (r) => { await language.promise; await r.continue(); }, { times: 1 });
+  });
+  const button = page.locator('[data-change="8"] .btn').first();
+  const decided = page.waitForResponse((r) => r.url().includes(`chat/changes/8/${action}`));
+  try {
+    if (action === "undo") await button.click();
+    await page.locator("#language").click();
+    await page.locator('#language-options [lang="es"]').click();
+    if (action === "apply") await button.click();
+    else await page.locator('html[lang="es"] #language[aria-busy=true]').waitFor();
+    decision.resolve();
+    await decided;
+    await assert.rejects(page.waitForEvent("domcontentloaded", { timeout: 350 }), { name: "TimeoutError" });
+    assert.equal(await page.locator("#language").getAttribute("aria-busy"), "true");
+    const reloaded = page.waitForEvent("domcontentloaded");
+    language.resolve();
+    await reloaded;
+    await page.locator("#language").waitFor();
+    assert.equal(await lang(page), "es");
+  } finally { decision.resolve(); language.resolve(); }
+});
+
+test("a completed upload stays locked and a failed language save is reported before reload", async (t) => {
+  const language = Promise.withResolvers();
+  let notice, uploads = 0;
+  const page = await open(t, "upload", "en-US", "/person/I4", async (p) => {
+    await p.route("**/api/me/locale", async (r) => { await language.promise; await r.fulfill({ status: 503, json: {} }); });
+    await p.route("**/api/attachments?*", (r) => { uploads++; return r.fulfill({ json: {} }); });
+    p.on("dialog", async (d) => { notice = d.message(); await d.accept(); });
+  });
+  const box = page.locator("#w-attachments"), submit = box.locator("form .primary");
+  await box.getByRole("button", { name: "Add an attachment" }).click();
+  await box.locator('input[name="file"]').setInputFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("Example") });
+  try {
+    await page.locator("#language").click();
+    await page.locator('#language-options [lang="es"]').click();
+    await page.locator('html[lang="es"] #language[aria-busy=true]').waitFor();
+    await Promise.all([page.waitForResponse((r) => r.url().includes("api/attachments?")), submit.click()]);
+    await assert.rejects(box.locator("form .primary:enabled").waitFor({ timeout: 350 }), { name: "TimeoutError" });
+    assert.ok(await submit.isDisabled());
+    const reloaded = page.waitForEvent("domcontentloaded");
+    language.resolve();
+    await reloaded;
+    assert.equal(uploads, 1);
+    assert.match(notice || "", /guardar el idioma/);
+  } finally { language.resolve(); }
+});
+
+test("tree and preview changes wait for the language download and account write", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO trees (id,name,definition) VALUES ('next','Second tree','{}');
+    INSERT INTO members (principal,is_owner,created_at) VALUES ('switch@example.test',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('switch-view','Preview','{}');`);
+  const page = await open(t, "switch", "en-US", "/admin");
+  const tree = page.locator(".tree-switch");
+  const preview = page.locator('[data-preview="switch-view"]');
+  await preview.waitFor();
+  const download = Promise.withResolvers(), write = Promise.withResolvers();
+  await page.route("**/assets/site-*.js", async (r) => { await download.promise; await r.continue(); }, { times: 1 });
+  await page.route("**/api/me/locale", async (r) => { await write.promise; await r.continue(); }, { times: 1 });
+  try {
+    await page.locator("#language").click();
+    await page.locator('#language-options [lang="es"]').click();
+    assert.ok(await tree.isDisabled() && await preview.isDisabled(), "switching can cancel the language download");
+    download.resolve();
+    await page.locator('html[lang="es"] #language[aria-busy="true"]').waitFor();
+    assert.ok(await tree.isDisabled() && await preview.isDisabled(), "switching can race the preference write");
+  } finally { download.resolve(); write.resolve(); }
+  await page.locator('.tree-switch:enabled').waitFor();
+  await Promise.all([page.waitForEvent("domcontentloaded"), tree.selectOption("next")]);
+  await page.locator("#language").waitFor();
+  assert.equal(await tree.inputValue(), "next");
+  assert.equal(await lang(page), "es");
+});
+
+test("blocked storage cannot turn an owner preview into a full tree or lose a tree switch", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO trees (id,name,definition) VALUES ('no-storage','Another tree','{}');
+    INSERT INTO members (principal,is_owner,created_at) VALUES ('blocked@example.test',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('blocked-view','Restricted','{"research":false}');`);
+  const page = await open(t, "blocked", "en-US", "/admin", (p) => p.addInitScript(() => {
+    for (const key of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, key, { get() { throw new DOMException("Blocked", "SecurityError"); } });
+    }
+  }));
+  let alert;
+  page.on("dialog", async (d) => { alert = d.message(); await d.accept(); });
+  await page.locator('[data-preview="blocked-view"]').click();
+  assert.match(alert || "", /storage/i);
+  assert.match(page.url(), /#\/admin$/);
+  const tree = page.locator(".tree-switch");
+  await Promise.all([page.waitForEvent("domcontentloaded"), tree.selectOption("no-storage")]);
+  await page.locator("#language").waitFor();
+  assert.equal(await tree.inputValue(), "no-storage");
 });

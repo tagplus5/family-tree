@@ -1,6 +1,6 @@
 // User-facing text: api. See strings/index.ts for the conventions.
 // The messages the Worker's API returns ({ error } and validation lists); the site shows them as they are.
-import { plural } from "../format.ts";
+import { plural, usd } from "../format.ts";
 
 const oneOf = (field: string, allowed: readonly string[]): string => `${field} must be one of ${allowed.join(", ")}`;
 
@@ -218,6 +218,7 @@ export const api = {
 
   /** Exports and imports (worker/index.js). */
   export: {
+    nonEmpty: "The database already has people. Import only into an empty tree.",
     editorsOnly: "Only editors and the owner can export.",
     ownerWholeDatabase: "Only the owner can export the whole database.",
     gedcomxRequired: "Send a GEDCOM X JSON document (with persons).",
@@ -272,6 +273,14 @@ export const api = {
 
   /** Cloud research runs, profiles, quality reviews, stories, library and relatives (worker/agent/routes.js). */
   agentRuns: {
+    budget: (limit: number, chat: boolean) => `Today's AI budget${chat ? " for the assistant" : ""} (${usd("en", limit)}) is used up. It resets at midnight UTC.`,
+    runLimit: (limit: number) => `The daily limit for agent runs (${limit}) has been reached. It resets at midnight UTC.`,
+    dryRunOnly: "Only decisions from a dry run can be applied.",
+    alreadyApplied: "These decisions were already applied.",
+    reviewEditorsOnly: "Only editors can apply a review.",
+    relativesTarget: (allowed: readonly string[]) => oneOf("looking_for", allowed),
+    relativesNamed: "Say which relative you are looking for.",
+    relativesDepth: "Search depth must be 1 or 2.",
     editorsOnly: "Only editors can run research agents.",
     notSetUp: "Research agents aren't set up yet: build them into the Worker (npm run build:agents) and deploy. See docs/agents/operations.md → Cloud research agents.",
     kindInvalid: "kind must be research, quality, story, library or relatives",
@@ -330,9 +339,6 @@ export const api = {
       imageOffset: "Images are read as a whole. Use a focus to inspect a particular part.",
       budget: "The assistant's daily AI budget is used up.",
     },
-    /** Notices in the conversation when a reply was stopped or failed. */
-    stopped: "Stopped.",
-    replyFailed: "The assistant couldn't reply to that. Try again; if it keeps happening, check the Worker's logs.",
   },
 
   /** Research batch validation (worker/research.js validateBatch); `at` is where in the batch, e.g. findings[0]. */

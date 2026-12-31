@@ -5,6 +5,7 @@
 // Everything above this layer (derive, ops, scope, views, the change log) sees the working model either way;
 // worker/gedcomx.js converts losslessly. upgrade() moves a database from 'working' to 'gedcomx' in one transaction.
 import * as GX from "./gedcomx.js";
+import { S } from "./messages.js";
 
 const parse = (s, d = null) => { if (s == null) return d; try { return JSON.parse(s); } catch { return d; } };
 const J = (v) => JSON.stringify(v);
@@ -151,7 +152,7 @@ export async function upgrade(env, { dryRun = true, actor = "system" } = {}) {
 /** Load a GEDCOM X document into an EMPTY database, in GEDCOM X storage. Returns counts. */
 export async function importDoc(env, doc, { actor = "system", assignFids } = {}) {
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM people").first();
-  if (n && n.n) throw Object.assign(new Error("The database already has people. Import only into an empty tree."), { status: 409 });
+  if (n && n.n) throw Object.assign(new Error(S.api.export.nonEmpty), { status: 409 });
   const persons = (doc.persons || []).filter((p) => !p.extracted); // record personas are evidence, not the tree
   const tree = GX.fromGx({ ...doc, persons });
   if (assignFids) { for (const p of Object.values(tree.people)) assignFids(p); for (const f of Object.values(tree.families)) assignFids(f); }

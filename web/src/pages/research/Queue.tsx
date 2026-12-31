@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, useData } from "../../data";
 import { documentType } from "../../documents";
-import { useLabels, useStrings } from "../../i18n";
+import { reloadPage, useLabels, useStrings } from "../../i18n";
 import { DocumentLinks } from "../person/Attachments";
 import { PersonLink } from "../../lib";
 import { Diff, OpText } from "../../ops";
@@ -115,12 +115,12 @@ export function Queue() {
   async function decide(id: number, action: string) {
     let note: string | null | undefined;
     if (action === "reject") { note = prompt(Q.rejectPrompt); if (note === null) return; }
-    try { await api("POST", `proposals/${id}/${action}`, { note }); if (action === "approve") location.reload(); else load(); }
+    try { await api("POST", `proposals/${id}/${action}`, { note }); if (action === "approve") void reloadPage(); else load(); }
     catch (e) {
       const err = e as ApiError, data = (err.data || {}) as { can_skip?: boolean };
       // items about people removed since the suggestion was written: offer to approve the rest
       if (action === "approve" && data.can_skip && confirm(Q.approveRest(err.message))) {
-        try { await api("POST", `proposals/${id}/approve`, { skip_missing: true }); location.reload(); }
+        try { await api("POST", `proposals/${id}/approve`, { skip_missing: true }); void reloadPage(); }
         catch (e2) { alert((e2 as Error).message); }
         return;
       }

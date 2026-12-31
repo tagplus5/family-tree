@@ -43,6 +43,28 @@ test("a viewer with grants but no member row can pin a language across trees", a
   assert.ok(admin.data.members.every((m) => !("ui_locale" in m)));
 });
 
+test("two simultaneous requests to pin the same language record one change", async () => {
+  const { env, me, save } = setup();
+  await me(reader);
+  const results = await Promise.all([save(reader, { locale: "es" }), save(reader, { locale: "es" })]);
+  assert.deepEqual(results.map((r) => r.status), [200, 200]);
+  assert.equal((await me(reader)).uiLocale, "es");
+  assert.equal(await env.DB.prepare("SELECT count(*) FROM changes WHERE op = 'set-locale'").first("count(*)"), 1);
+});
+
+test("pinning a language keeps an environment owner's effective access visible without persisting it", async () => {
+  const { env, call, me, save } = setup();
+  const principal = "configured@example.test";
+  env.OWNER_EMAIL += ", " + principal.toUpperCase();
+  assert.equal((await save(principal, { locale: "ru" })).status, 200);
+  assert.equal((await me(principal)).isOwner, true);
+  const admin = await call("GET", "/api/admin");
+  assert.equal(admin.data.members.find((m) => m.principal === principal).is_owner, 1);
+  env.OWNER_EMAIL = owner;
+  assert.equal((await me(principal)).isOwner, false);
+  assert.equal((await me(principal)).trees.length, 0);
+});
+
 test("saving a language does not invalidate tree bundles or search indexes", async () => {
   const { env, me, save } = setup();
   const version = () => env.DB.prepare("SELECT value FROM meta WHERE key = 'data_version'").first("value");

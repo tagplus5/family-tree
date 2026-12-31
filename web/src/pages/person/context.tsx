@@ -4,11 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useData } from "../../data";
 import { provenance } from "../../../../strings/en/provenance.ts";
-
-/** Reload the page after a write (the tree is loaded once; the hash keeps the route). */
-export const reloadPage = () => location.reload();
-
-export const EVENT_TYPE_FOR_FIELD: Record<string, string> = { birth: "Birth", death: "Death", burial: "Burial", baptism: "Baptism", christening: "Christening", residence: "Residence", occupation: "Occupation", immigration: "Immigration", emigration: "Emigration", naturalization: "Naturalization", census: "Census", military: "Military", marriage: "Marriage" };
+import { reloadPage } from "../../i18n";
 
 export interface QueueMeta { resolves?: (number | string)[]; reason?: string; sources?: any[] }
 /** One open review form: on a fact row (`at: "fact"`) or under a finding (`at: "finding"`). */

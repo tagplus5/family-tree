@@ -70,6 +70,12 @@ export function apidLink(apid?: string) {
   if (!m || m[2] === "0") return "";
   return `https://www.ancestry.com/discoveryui-content/view/${m[2]}:${m[1]}`;
 }
+const EVENT_TYPE_FOR_FIELD: Record<string, string> = { birth: "Birth", death: "Death", burial: "Burial", baptism: "Baptism", christening: "Christening", residence: "Residence", occupation: "Occupation", immigration: "Immigration", emigration: "Emigration", naturalization: "Naturalization", census: "Census", military: "Military", marriage: "Marriage" };
+export function findingEventType(field = "") {
+  const key = String(field).toLowerCase();
+  return Object.hasOwn(EVENT_TYPE_FOR_FIELD, key) ? EVENT_TYPE_FOR_FIELD[key] : undefined;
+}
+
 const eventLabel = (e: { type: string }, S: SiteStrings) => (S.common.events as Record<string, string>)[e.type] || e.type;
 export function mediaUrl(file: string, tree?: string | null, preview?: string | null) {
   if (/^(https?:)?\/\//i.test(file)) return file;

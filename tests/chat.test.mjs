@@ -109,6 +109,19 @@ test("an editor's assistant sees living relatives in full", async () => {
   assert.ok(v.events.length > 0);
 });
 
+test("chat notices carry stable keys and the chat budget error follows the request locale", async () => {
+  const id = await newChat();
+  env.AI_CHAT_DAILY_BUDGET_USD = "0";
+  snapshot = { messages: [{ id: "n1", settlement: { outcome: "aborted" } }, { id: "n2", settlement: { outcome: "failed" } }] };
+  try {
+    const r = await call("POST", `/api/chat/${id}/messages`, { as: EDITOR, locale: "es", body: { text: "Hello" } });
+    assert.equal(r.status, 429);
+    assert.match(r.data.error, /presupuesto.*asistente/);
+    const chat = await call("GET", `/api/chat/${id}`, { as: EDITOR, locale: "es" });
+    assert.deepEqual(chat.data.messages.map((m) => m.notice), ["stopped", "replyFailed"]);
+  } finally { delete env.AI_CHAT_DAILY_BUDGET_USD; snapshot = null; }
+});
+
 test("the conversation view hides the page context and plumbing", async () => {
   const id = await newChat();
   snapshot = {

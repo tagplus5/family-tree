@@ -10,6 +10,7 @@
 import { guard, J, now, parse, write } from "../db.js";
 import { scopedForRun, scopedFor } from "../bundle.js";
 import { can } from "../auth.js";
+import { S } from "../messages.js";
 import { checkChange } from "./chat.js";
 import { treeChecks } from "./checks.js";
 import { isConflict } from "../store.js";
@@ -265,14 +266,14 @@ export async function recordDecision(env, run, d) {
 /** Apply a finished dry run's decisions, as `editor` (who must be able to review the tree). */
 export async function applyReport(env, run, editor) {
   const opts = parse(run.options, {});
-  if (!opts.dry_run) throw Object.assign(new Error("Only a dry run's decisions wait to be applied."), { status: 409 });
-  if (opts.applied_at) throw Object.assign(new Error("These decisions were already applied."), { status: 409 });
+  if (!opts.dry_run) throw Object.assign(new Error(S.api.agentRuns.dryRunOnly), { status: 409 });
+  if (opts.applied_at) throw Object.assign(new Error(S.api.agentRuns.alreadyApplied), { status: 409 });
   const report = reportOf(run);
   const sc = await scopedFor(env, editor, run.tree_id);
-  if (!sc || !can.review(sc.grant)) throw Object.assign(new Error("Only editors can apply a review."), { status: 403 });
+  if (!sc || !can.review(sc.grant)) throw Object.assign(new Error(S.api.agentRuns.reviewEditorsOnly), { status: 403 });
   // claim the run first, so applying twice can't happen
   const claim = await env.DB.prepare("UPDATE agent_runs SET options = json_set(options, '$.applied_at', ?, '$.applied_by', ?) WHERE id = ? AND json_extract(options, '$.applied_at') IS NULL").bind(now(), editor, run.id).run();
-  if (!claim.meta || claim.meta.changes === 0) throw Object.assign(new Error("These decisions were already applied."), { status: 409 });
+  if (!claim.meta || claim.meta.changes === 0) throw Object.assign(new Error(S.api.agentRuns.alreadyApplied), { status: 409 });
   const out = [];
   for (const d of report) {
     if (d.status !== "would") { out.push(d); continue; }

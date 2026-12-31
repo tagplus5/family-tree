@@ -40,7 +40,7 @@ export const common = {
       loadFailed: "Couldn’t load the selected language. Save your changes, then reload the page to try again.",
     },
     treeSwitch: "Family tree",
-    preview: { before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
+    preview: { storage: "Allow session storage to change the preview.", before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
     footer: { meta: (people: number, built: string) => `${plural(people, "person", "people")} · data built ${built}`, about: "How this site works" },
   },
   /** Defaults for the tree's own config (research.json → site), which replaces them. */
@@ -105,6 +105,7 @@ export const common = {
 
   // ---------------------------------------------------------------- shared components (web/src/ui.tsx)
   finding: {
+    fields: { name: "name", parents: "parents" },
     resolved: "resolved",
     keptAsIs: "kept as is",
     confidence: (c: string) => `● ${c} confidence`,
@@ -241,6 +242,9 @@ export const common = {
   chat: {
     tools: { get_person: "Read", get_source: "Read source", list_record_files: "Listed record files", read_record_file: "Inspected file", search_people: "Searched for", relationship_path: "Traced", person_history: "Read the history of", propose_change: "Drafted a change" },
     heads: { pending: "Proposed change", applied: "Applied", dismissed: "Dismissed", superseded: "Replaced by a newer draft", failed: "Couldn't apply", undone: "Undone" },
+    /** Notices in the conversation when a reply was stopped or failed. */
+    stopped: "Stopped.",
+    replyFailed: "The assistant couldn't reply to that. Try again; if it keeps happening, check the Worker's logs.",
     noReply: "The assistant didn't reply. Try again in a moment.",
     unreachable: (err: string) => `Couldn't reach the assistant: ${err}`,
     cantApply: (err: string) => `This can't be applied as it stands: ${err}`,

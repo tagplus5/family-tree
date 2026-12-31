@@ -70,7 +70,7 @@ export async function createChat(c, d, { grantOrFail }) {
 function viewMessages(snap) {
   const out = [];
   for (const m of snap.messages || []) {
-    if (m.settlement) { out.push({ id: m.id, role: "notice", text: m.settlement.outcome === "aborted" ? S.api.chat.stopped : S.api.chat.replyFailed }); continue; }
+    if (m.settlement) { out.push({ id: m.id, role: "notice", notice: m.settlement.outcome === "aborted" ? "stopped" : "replyFailed" }); continue; }
     if (m.display !== "visible") continue;
     const text = (m.parts || []).filter((p) => p.type === "text").map((p) => p.text).join("");
     if (m.role === "user") out.push({ id: m.id, role: "user", text: stripContext(text), at: m.timestamp });

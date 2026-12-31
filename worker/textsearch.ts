@@ -9,6 +9,24 @@ export function fold(s: unknown): string {
     .replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/[øǿ]/g, "o").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ı/g, "i");
 }
 
+/** The same separators apply to indexed text, queries and highlights, including modifier-letter apostrophes. */
+export const searchText = (s: string) => fold(s).replace(/[^\p{L}\p{N}]|ʼ/gu, " ").replace(/ +/g, " ");
+
+/** Map a normalized match back to the original spelling, including ligatures and combining marks. */
+export function sourceRange(text: string, start: number, length: number): [number, number] {
+  let pos = 0, from = 0, end = 0, space = false;
+  for (const part of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    const value = searchText(part[0]);
+    if (value === " " && space) continue;
+    space = value === " ";
+    if (pos === start) from = part.index;
+    pos += value.length;
+    end = part.index + part[0].length;
+    if (pos >= start + length) break;
+  }
+  return [from, end];
+}
+
 const words = (s: string) => fold(s).match(/[\p{L}\p{N}]+/gu) || [];
 export const startsWord = (text: string, index: number) => index === 0 || !/[\p{L}\p{N}]/u.test(text[index - 1]);
 
@@ -103,7 +121,7 @@ const join = (...xs: unknown[]) => xs.filter((x) => x !== undefined && x !== nul
 const citeText = (c: any) => join(c && c.title, c && c.page, c && c.text, c && c.note);
 
 /** Builds the search index for one scoped tree. Cheap enough to rebuild whenever the tree changes. */
-export function buildIndex(tree: any, eventTypes?: Record<string, string>): Index {
+export function buildIndex(tree: any, eventTypes?: Record<string, string>, eventLabels?: Record<string, string>): Index {
   const docs: Doc[] = [];
   const R = tree.research || {};
   const people = tree.people || {};
@@ -120,6 +138,8 @@ export function buildIndex(tree: any, eventTypes?: Record<string, string>): Inde
         const text = eventTypes ? join(label, e.dateDisplay || e.date, e.place, e.value) : original;
         // A localized label and the original fact are two ways to find the same visible record.
         fields.push(text === original ? { field: "fact", text } : { field: "fact", text, original });
+        const alternate = eventLabels && Object.hasOwn(eventLabels, e.type) && eventLabels[e.type];
+        if (alternate && alternate !== label) fields.push({ field: "fact", text: join(alternate, e.dateDisplay || e.date, e.place, e.value) });
         if (e.note) fields.push({ field: "note", text: e.note });
         for (const c of e.citations || []) fields.push({ field: "citation", text: citeText(c) });
       }
@@ -157,7 +177,7 @@ export type Hit = { kind: Kind; id: string; title: string; person?: string; priv
 /** Splits a query into terms; "quoted phrases" stay together. */
 export function terms(q: string): string[] {
   const out: string[] = [];
-  String(q || "").replace(/"([^"]+)"|(\S+)/g, (_, phrase, word) => { const t = fold(phrase || word).replace(/[^\p{L}\p{N} ]+/gu, " ").trim(); if (t) out.push(t); return ""; });
+  String(q || "").replace(/"([^"]+)"|(\S+)/g, (_, phrase, word) => { const t = searchText(phrase || word).trim(); if (t) out.push(t); return ""; });
   return out;
 }
 
@@ -176,12 +196,12 @@ function variants(ix: Index, term: string): Map<string, How> {
 
 function snippet(text: string, at: number, len: number, width = 140): string {
   if (text.length <= width) return text;
+  if (at) [at] = sourceRange(text, at, len);
   const start = Math.max(0, Math.min(at - Math.floor((width - len) / 2), text.length - width));
   return (start > 0 ? "…" : "") + text.slice(start, start + width).trim() + (start + width < text.length ? "…" : "");
 }
 
-/** Where a folded term starts a word in folded text, or -1. Folding keeps one character per character for the
- *  scripts in a family tree, apart from ß/æ/œ, so the position is close enough to cut a snippet from the original. */
+/** Where a normalized term starts a word in normalized text, or -1. */
 function findWord(folded: string, term: string): number {
   let i = folded.indexOf(term);
   while (i >= 0) {
@@ -206,7 +226,7 @@ export function search(ix: Index, q: string, opts: SearchOptions = {}): Hit[] {
   const hits: Hit[] = [];
   for (const d of ix.docs) {
     if (opts.kinds && !opts.kinds.includes(d.kind)) continue;
-    const folded = d.fields.map((f) => fold(f.text));
+    const folded = d.fields.map((f) => searchText(f.text));
     let score = 0;
     const matches: Match[] = [];
     let all = true;
@@ -216,7 +236,7 @@ export function search(ix: Index, q: string, opts: SearchOptions = {}): Hit[] {
         if (opts.namesOnly && !f.name) return;
         const fw = FIELD_WEIGHT[f.field] || 1;
         let at = findWord(folded[j], ts[k]);
-        if (at < 0 && f.original && findWord(fold(f.original), ts[k]) >= 0) at = 0;
+        if (at < 0 && f.original && findWord(searchText(f.original), ts[k]) >= 0) at = 0;
         if (at >= 0) {
           const s = fw * WEIGHT.exact * (folded[j].length === ts[k].length ? 1.5 : 1);
           if (!best || s > best.s) best = { m: { field: f.field, snippet: snippet(f.text, at, ts[k].length), how: "exact" }, s };

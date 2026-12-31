@@ -1,8 +1,8 @@
 // Loading the tree, and what every page needs to know about the viewer: who they are, which tree, what they may do.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Account, Branch, Person, Tree } from "./types";
-import { detectedLanguage, initialLanguage, LanguageProvider, useStrings } from "./i18n";
-import { fallback, siteStrings, type SiteStrings } from "../../strings/index.ts";
+import { detectedLanguage, initialLanguage, LanguageProvider, loadLanguage, useStrings } from "./i18n";
+import { fallback, type SiteStrings } from "../../strings/index.ts";
 import { localizeTree } from "../../strings/genealogy.ts";
 import type { Locale } from "../../strings/locale.ts";
 
@@ -32,7 +32,11 @@ export const store = {
     try { return window[area].getItem(k); } catch { return null; }
   },
   set(k: string, v: string | null, area: StorageName = "localStorage") {
-    try { v == null ? window[area].removeItem(k) : window[area].setItem(k, v); } catch { /* private mode */ }
+    try {
+      if (v == null) window[area].removeItem(k);
+      else window[area].setItem(k, v);
+      return window[area].getItem(k) === v;
+    } catch { return false; }
   },
 };
 
@@ -65,7 +69,7 @@ async function loadTree(update: (state: LoadState) => void, signal: AbortSignal)
   const account: Account | null = me.ok ? me.body : null;
   const locale = (account || me.status === 404) ? initialLanguage(account) : detected;
   // A missing translation chunk must not strand the viewer or overwrite their account preference.
-  strings = await siteStrings(locale).catch(() => fallback);
+  strings = await loadLanguage(locale).catch(() => fallback);
   const L = strings.common.load;
   if (!account && me.status !== 404) {
     const message = me.status === 403 ? L.notSignedIn : me.status >= 500 ? L.unavailable : L.serverAnswered(me.status);
@@ -108,7 +112,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       <p className="muted small">{L.failed.locally}<code>{L.failed.cmds.devExample}</code>{L.failed.and}<code>{L.failed.cmds.devWeb}</code>{L.failed.or}<code>{L.failed.cmds.build}</code>{L.failed.then}<code>{L.failed.cmds.serve}</code>{L.failed.cloudflare}</p></div>
   );
   if (!state.D) return <div className="wrap page"><p className="muted" aria-live="polite">
-    {!state.strings && !state.retrying ? "…" : state.retrying ? L.retrying : L.loading}
+    {!state.strings ? "…" : state.retrying ? L.retrying : L.loading}
   </p></div>;
   return <LanguageProvider initial={S} account={state.D.account || null} unavailable={state.unavailable}>
     <TreeProvider raw={state.D}>{children}</TreeProvider>
