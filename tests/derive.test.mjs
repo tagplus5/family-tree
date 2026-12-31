@@ -3,6 +3,7 @@
 // Needs python3. The private-data check runs only when family-data/ exists, and never prints
 // anything from it beyond person/family IDs and field names.
 import { test } from "node:test";
+import { scopeBundle } from "../worker/scope.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -66,6 +67,25 @@ function parity(dataDir, outDir, { privateData }) {
   return { actual, expected };
 }
 
+// Feed the same fictional raw records to both builders without creating or changing a GEDCOM.
+function buildBoth(people, families = {}) {
+  const raw = { people, families, sources: {}, media: {} };
+  const date = "2026-01-01";
+  const r = spawnSync("python3", ["-c", `
+import contextlib, datetime, io, json, sys, tempfile
+from pathlib import Path
+from unittest.mock import patch
+import build
+with tempfile.TemporaryDirectory() as root, patch.object(build.g2j, "parse", return_value=json.load(sys.stdin)), patch.object(build, "date") as date:
+    date.today.return_value = datetime.date.fromisoformat(sys.argv[1])
+    with contextlib.redirect_stdout(io.StringIO()):
+        build.main(None, Path(root), Path(root))
+    print((Path(root) / "family.json").read_text())
+`, date], { cwd: path.join(ROOT, "tools"), input: JSON.stringify(raw), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return [derive({ raw }, { today: date }), JSON.parse(r.stdout)];
+}
+
 test("parity with build.py on the example family", () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "derive-example-"));
   const { actual } = parity(path.join(ROOT, "example"), out, { privateData: false });
@@ -116,7 +136,7 @@ const DATES = {
   "1923": [{ year: 1923, month: null, day: null, sort: 19230615 }, "1923"],
   "abt 1900": [{ approx: true, qualifier: "abt", year: 1900, sort: 19000615 }, "c. 1900"],
   "Abt. 1900": [{ approx: true, qualifier: "abt", sort: 19000615 }, "c. 1900"],
-  "c. 1900": [{ approx: true, qualifier: "c", year: 1900 }, "c. 1900"],
+  "c. 1900": [{ approx: false, qualifier: "", year: 1900 }, "c. 1900"], // legacy ranking, localized display
   "c.1900": [{ approx: true, qualifier: "c", year: 1900 }, "c. 1900"],
   "ca 1900": [{ approx: true, qualifier: "ca" }, "c. 1900"],
   "est. 1850": [{ approx: true, qualifier: "est", year: 1850 }, "c. 1850"],
@@ -190,6 +210,21 @@ print(json.dumps([fmt_date(parse_date(x)) for x in sys.argv[1:]]))
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), Object.values(intervals));
   assert.deepEqual(dates.map((date) => fmtDate(parseDate(date))), Object.values(intervals));
+});
+
+test("displaying a dotted circa prefix cannot change which birth determines living privacy", () => {
+  const person = (id, dates) => ({ id, names: [{ given: id, surname: "Example" }], sex: "F", fams: [], famc: [],
+    events: dates.map((date) => ({ type: "Birth", date })) });
+  const people = { P1: person("P1", ["c. 1928", "1925"]), P2: person("P2", ["1925"]), P3: person("P3", ["c. 1929"]) };
+  for (const full of buildBoth(people)) {
+    assert.equal(full.people.P1.birth.year, 1928);
+    assert.deepEqual(full.people.P1.birth.dateParts, { year: 1928, qualifier: "about" });
+    assert.equal(full.people.P1.living, true);
+    assert.equal(full.people.P2.living, false);
+    assert.equal(full.people.P3.living, true);
+    const hidden = scopeBundle(full, { tree: { id: "all" }, view: { living: "hidden" } });
+    assert.deepEqual(Object.keys(hidden.people), ["P2"]);
+  }
 });
 
 test("duplicate death checks never promote a partial, qualified or invalid date to an exact day", () => {

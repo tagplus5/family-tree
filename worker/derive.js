@@ -154,7 +154,7 @@ const MONTHS = new Map(Object.entries({
 }));
 const HU_MONTHS = new Set(["mai", "máj", "jún", "júl", "szept", "okt"]);
 const APPROX_SRC = pyRegex(
-  "\\b(c\\.(?=\\s|\\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after|bet|between)\\b\\.?)");
+  "\\b(abt\\.?|about|circa|ca\\.?|c\\.|est\\.?|estimated|bef\\.?|before|aft\\.?|after|bet\\.?|between)\\b");
 const APPROX = new RegExp(APPROX_SRC, "iu");
 const APPROX_ALL = new RegExp(APPROX_SRC, "giu");
 const RX_MDY = /^(\p{Nd}{1,2})\/(\p{Nd}{1,2})\/(\p{Nd}{4})$/u;
@@ -207,6 +207,9 @@ export function parseDate(raw) {
   return out;
 }
 
+// Display prefixes must not affect bestEvent ranking or the birth year used by privacy checks.
+const DISPLAY_PREFIX = /^(c\.(?=\s|\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after)\b\.?)/iu;
+
 // Sorting is best effort. Only display a structured date when every token is accounted for.
 function datePoint(pd, text = pd?.text) {
   if (!pd?.year || pd.year < 1000) return null;
@@ -231,11 +234,10 @@ function dateParts(pd) {
     const start = datePoint(parseDate(range[1])), end = datePoint(parseDate(range[2]));
     return start && end ? { ...start, qualifier: between ? "between" : "from", end } : null;
   }
-  const q = pd.qualifier;
-  if (q === "bet" || q === "between" || (q && APPROX.exec(pd.text)?.index !== 0)) return null;
-  const start = datePoint(pd, pd.text.replace(APPROX, ""));
-  if (!start) return null;
-  if (!q) return start;
+  const prefix = DISPLAY_PREFIX.exec(pd.text);
+  const start = datePoint(pd, prefix ? pd.text.slice(prefix[0].length) : pd.text);
+  if (!start || !prefix) return start;
+  const q = rstripDots(prefix[1].toLowerCase());
   const qualifier = q === "bef" || q === "before" ? "before" : q === "aft" || q === "after" ? "after" : "about";
   return { ...start, qualifier };
 }

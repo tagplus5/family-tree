@@ -39,7 +39,9 @@ MONTHS = {
     "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "szept": 9, "oct": 10, "october": 10,
     "okt": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
-APPROX = re.compile(r"\b(c\.(?=\s|\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after|bet|between)\b\.?)", re.I)
+APPROX = re.compile(r"\b(abt\.?|about|circa|ca\.?|c\.|est\.?|estimated|bef\.?|before|aft\.?|after|bet\.?|between)\b", re.I)
+# Display prefixes must not affect best_event ranking or the birth year used by privacy checks.
+DISPLAY_PREFIX = re.compile(r"^(c\.(?=\s|\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after)\b\.?)", re.I)
 
 
 def parse_date(raw):
@@ -123,11 +125,10 @@ def date_parts(pd):
         if not start or not end:
             return None
         return {**start, "qualifier": "between" if between else "from", "end": end}
-    q = pd.get("qualifier")
-    if q in ("bet", "between") or (q and not APPROX.match(pd["text"])):
-        return None
-    parts = date_point(pd, APPROX.sub("", pd["text"], count=1))
-    if parts and q:
+    prefix = DISPLAY_PREFIX.match(pd["text"])
+    parts = date_point(pd, pd["text"][prefix.end():] if prefix else pd["text"])
+    if parts and prefix:
+        q = prefix.group(1).lower().rstrip(".")
         parts["qualifier"] = "before" if q in ("bef", "before") else "after" if q in ("aft", "after") else "about"
     return parts
 
