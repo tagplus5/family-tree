@@ -160,7 +160,7 @@ export function Attachments() {
       const result = await response.json();
       if (!response.ok) { setError(result.error || ""); return; }
       if (result.proposal) { setKind(null); setAlso([]); setSent(true); }
-      else reloadPage();
+      else await reloadPage();
     } catch {
       setError("");
     } finally {
