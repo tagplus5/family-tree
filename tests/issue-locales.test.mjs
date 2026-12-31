@@ -44,6 +44,43 @@ test("issue parameters repeat only visible message values, without citations, re
   assert.deepEqual(scoped({ research: false }), []);
 });
 
+test("multiple parent diagnostics respect projected names and omit empty parent sets", async () => {
+  const full = fixture();
+  full.people.P.living = true;
+  const scoped = (view) => scopeBundle(full, { tree: { id: "all" }, view, helpers: { checkIssues } });
+  const issue = scoped({ living: "anonymous" }).issues.find((i) => i.kind === "multiple-parents");
+  assert.deepEqual(issue.params.parents[0][0], { kind: "anonymous", surname: "Example" });
+  assert.match(issue.message, /Living Example/);
+  const { issues } = await import("../strings/es/issues.ts");
+  assert.match(issues.message(issue, {}), /Persona viva \(Example\)/);
+  assert.doesNotMatch(JSON.stringify(issue), /Walter/);
+  assert.ok(!scoped({ exclude_people: ["P"] }).issues.some((i) => i.kind === "multiple-parents"));
+});
+
+test("a hidden spouse is no reason to suggest merging families", () => {
+  const full = fixture();
+  full.people.X = { ...full.people.M, id: "X", name: "Another Example", names: [{ given: "Another", surname: "Example" }], fams: ["F2"] };
+  full.families.F2.wife = "X";
+  const cut = scopeBundle(full, { tree: { id: "all" }, view: { exclude_people: ["X"] }, helpers: { checkIssues } });
+  assert.ok(!cut.issues.some((i) => i.kind === "one-parent-family"));
+});
+
+test("redaction keeps date and role tags but still scrubs matching authored text", async () => {
+  const full = fixture();
+  for (const [id, name] of [["X1", "Before"], ["X2", "Father"]]) {
+    full.people[id] = { id, name, names: [{ given: name }], events: [], fams: [], famc: [] };
+  }
+  full.people.C.notes = ["Before Father"];
+  const cut = scopeBundle(full, { tree: { id: "all" }, view: { exclude_people: ["X1", "X2"] }, helpers: { checkIssues } });
+  assert.equal(cut.people.P.death.dateParts.qualifier, "before");
+  const death = cut.issues.find((i) => i.kind === "born-after-parent-death" && i.params.name === "Walter Example");
+  assert.equal(death.params.role, "father");
+  assert.equal(death.params.death.dateParts.qualifier, "before");
+  assert.deepEqual(cut.people.C.notes, ["[private] [private]"]);
+  const { issues } = await import("../strings/es/issues.ts");
+  assert.match(issues.message(death, {}), /antes de marzo de 1909/);
+});
+
 test("a missing name is distinguishable from a literal name without disclosing any extra date or person data", async () => {
   const birth = (date) => ({ type: "Birth", date });
   const parent = (id, names) => ({
@@ -55,7 +92,8 @@ test("a missing name is distinguishable from a literal name without disclosing a
     C: { id: "C", names: [], sex: "F", events: [birth("1911")], famc: ["F"], fams: [] },
   };
   const families = { F: { husband: "A", wife: "B", children: ["C"], events: [] } };
-  const records = derive({ raw: { people, families, sources: {}, media: {} } }).issues;
+  const full = derive({ raw: { people, families, sources: {}, media: {} } });
+  const records = full.issues;
   const [missing, literal] = records.filter((i) => i.kind === "born-after-parent-death");
   assert.notDeepEqual(missing.params.name, literal.params.name);
   assert.doesNotMatch(JSON.stringify([missing, literal]), /"A"|"B"/);
@@ -64,6 +102,13 @@ test("a missing name is distinguishable from a literal name without disclosing a
   assert.match(issues.message(missing, {}), /entre 1901 y 1905/);
   assert.doesNotMatch(issues.message(missing, {}), /Unknown/);
   assert.match(issues.message(literal, {}), /Unknown/);
+
+  const cut = scopeBundle(full, { tree: { id: "all" }, view: { exclude_people: ["B"] }, helpers: { checkIssues } });
+  const visible = cut.issues.find((i) => i.kind === "born-after-parent-death");
+  assert.equal(cut.people.A.nameKind, "unknown");
+  assert.deepEqual(visible.params.name, { kind: "unknown" });
+  assert.equal(issues.message(visible, {}), issues.message(missing, {}));
+  assert.equal(issues.message({ ...missing, params: { ...missing.params, name: { kind: "[private]" } } }, {}), issues.message(missing, {}));
 });
 
 for (const locale of ["en", "ru", "uk", "es"]) {

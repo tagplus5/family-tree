@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { derive, relationLabels } from "../worker/derive.js";
 import { scopeBundle } from "../worker/scope.js";
-import { buildIndex, explain, relationshipPath } from "../worker/graph.js";
+import { buildIndex, components, explain, relationshipPath } from "../worker/graph.js";
 
 // Two generations below a pair of brothers. The unconnected people exercise name placeholders.
 function fixture() {
@@ -97,6 +97,13 @@ test("kinship follows only the visible family, and recomputes from each viewer",
   const raw = fixture(), cut = scoped(raw, { exclude_people: ["I2"] });
   assert.ok(raw.people.I4.kinship);
   assert.equal(cut.people.I4.kinship, null);
+  const position = (p) => [p.direct, p.generation];
+  assert.deepEqual(position(cut.people.I4), [false, null]);
+  assert.deepEqual(position(cut.people.I3), [true, 1]);
+  const other = scoped(raw, {}, "I4");
+  assert.deepEqual(position(other.people.I4), [true, 0]);
+  assert.deepEqual(position(other.people.I1), [false, null]);
+  assert.deepEqual(position(raw.people.I4), [true, 2]);
   const ru = await localizers("ru"), uk = await localizers("uk"), es = await localizers("es");
   assert.equal(ru.tree(cut).people.I4.relation, null);
   assert.equal(ru.tree(raw).people.I4.relation, "дедушка");
@@ -109,6 +116,21 @@ test("kinship follows only the visible family, and recomputes from each viewer",
   assert.equal(es.tree(scoped(raw, {}, "I7")).people.I1.relation, "primo (una generación por encima)");
   assert.equal(es.tree(raw).people.I11.relation, "abuelo o abuela");
   assert.equal(raw.people.I7.relation, "1st cousin once removed");
+});
+
+test("siblings remain connected when no parent is visible, without disclosing a hidden ancestor", async () => {
+  const view = scoped(fixture(), { exclude_people: ["I4"] }, "I2");
+  const index = buildIndex(view.people, view.families);
+  const path = relationshipPath(index, "I2", "I5");
+  assert.equal(view.people.I5.relation, "brother");
+  assert.deepEqual(path.steps, [{ from: "I2", to: "I5", rel: "brother" }]);
+  assert.deepEqual(path.commonAncestors, []);
+  assert.ok(components(index).find((ids) => ids.includes("I2")).includes("I5"));
+  const es = await localizers("es");
+  const localized = es.path(path, view);
+  assert.equal(localized.label, "hermano");
+  assert.equal(localized.sentence, "Thomas es hermano de Daniel");
+  assert.doesNotMatch(JSON.stringify({ path, localized }), /I4|~F2|George/);
 });
 
 test("restricted views cannot inherit unscoped diagnostic parameters or relationship metadata if helpers fail", () => {

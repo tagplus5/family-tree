@@ -3,7 +3,7 @@
 // that replaces any remaining name or ID of a hidden person inside free text (issue messages, event notes, story
 // bodies, findings). tests/scope.test.mjs asserts no hidden ID or name survives anywhere in the JSON.
 
-import { cleanPlace, placeText } from "./derive.js";
+import { ancestorsOf, cleanPlace, placeText } from "./derive.js";
 import { genealogy } from "../strings/en/genealogy.ts";
 
 export const DEFAULT_VIEW = { living: "full", research: true, notes: true, media: true, sources: true };
@@ -68,7 +68,7 @@ function generationDistance(bundle, root) {
 
 const strip = (p, keep) => Object.fromEntries(Object.entries(p).filter(([k]) => keep.includes(k)));
 
-export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, isOwner = false }) {
+export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, isOwner = false, placeRules = [] }) {
   const v = Object.assign({}, DEFAULT_VIEW, view || {});
   const def = tree.definition || tree;
   const P0 = full.people, F0 = full.families;
@@ -109,7 +109,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
 
   // ---- 3. people, with the view's living/notes/media/sources policy
   const people = {};
-  const BASIC = ["id", "name", "nameKind", "given", "surname", "sex", "living", "branch", "famc", "fams", "names", "direct", "generation"];
+  const BASIC = ["id", "name", "nameKind", "given", "surname", "sex", "living", "branch", "famc", "fams", "names"];
   for (const id of ids) {
     let p = Object.assign({}, P0[id]);
     p.famc = (p.famc || []).filter((f) => families[f]);
@@ -141,6 +141,11 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
 
   // ---- 4. relationship labels relative to the viewer (or the tree's root), never to the owner
   const home = (ids.has(viewerPersonId) && viewerPersonId) || (ids.has(scopeRoot) && scopeRoot) || [...ids][0];
+  const ancestors = home ? ancestorsOf(people, families, home) : new Map();
+  for (const [id, person] of Object.entries(people)) {
+    person.direct = ancestors.has(id);
+    person.generation = ancestors.get(id) ?? null;
+  }
   if (helpers.relationLabels && home) {
     const labels = helpers.relationLabels(people, families, home);
     for (const [id, p] of Object.entries(people)) {
@@ -149,7 +154,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
       p.kinship = l.kinship || null;
       if (l.relationVia && ids.has(l.relationVia)) p.relationVia = l.relationVia; else delete p.relationVia;
     }
-  } else if (!isOwner || restricted) {
+  } else if (!isOwner || restricted || home !== full.home) {
     for (const p of Object.values(people)) { p.relation = null; delete p.kinship; delete p.relationVia; }
   }
 
@@ -205,7 +210,7 @@ export function scopeBundle(full, { tree, view, viewerPersonId, helpers = {}, is
   let issues;
   if (!v.research) issues = [];
   else if (helpers.checkIssues) {
-    try { issues = helpers.checkIssues(people, families, research, sources); } catch { issues = null; }
+    try { issues = helpers.checkIssues(people, families, { ...research, place_rules: placeRules }, sources); } catch { issues = null; }
   }
   // Original diagnostics can embed dates, notes or sources removed by the projection, even for a visible person.
   if (!issues) issues = restricted ? [] : (full.issues || []).filter((i) => !i.person || ids.has(i.person));
@@ -271,11 +276,17 @@ export function scrub(out, hidden, allPeople, visiblePeople, nameOnly = new Set(
     if (nameRe) t = t.replace(nameRe, "[private]");
     return t;
   };
+  // A hidden name such as "Unknown" can coincide with a generated tag. Never exempt free text.
+  const isTag = (key, value) => out.people === visiblePeople && (
+    ((key === "nameKind" || key === "kind") && ["unknown", "anonymous", "missingGiven"].includes(value))
+    || (key === "qualifier" && ["before", "after", "about", "range", "between", "from"].includes(value))
+    || (key === "role" && ["father", "mother", "husband", "wife"].includes(value))
+  );
   const walk = (x) => {
     if (typeof x === "string") return clean(x);
     if (Array.isArray(x)) return x.map(walk);
     if (x && typeof x === "object") {
-      return Object.fromEntries(Object.entries(x).filter(([k]) => !hidden.has(k)).map(([k, val]) => [k, walk(val)]));
+      return Object.fromEntries(Object.entries(x).filter(([k]) => !hidden.has(k)).map(([k, val]) => [k, isTag(k, val) ? val : walk(val)]));
     }
     return x;
   };

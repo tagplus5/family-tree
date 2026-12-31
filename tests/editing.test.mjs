@@ -162,6 +162,21 @@ test("graph: relationship path between two visible people", async () => {
   assert.match(r.data.sentence, /mother/i);
 });
 
+test("place warnings are evaluated on visible facts without publishing rule definitions", async () => {
+  const expected = ex.issues.filter((i) => i.kind === "anachronistic-place");
+  assert.ok(expected.length > 0);
+  const hidden = expected[0].person;
+  const view = await call("PUT", "/api/admin/views/places", { body: { name: "Places", filter: { exclude_people: [hidden] } } });
+  assert.equal(view.status, 200);
+  for (const suffix of ["", "&preview_view=places"]) {
+    const { data } = await call("GET", "/api/tree?tree=all" + suffix);
+    const warnings = data.issues.filter((i) => i.kind === "anachronistic-place");
+    assert.deepEqual(warnings, expected.filter((i) => !suffix || i.person !== hidden));
+    if (suffix) assert.ok(!data.people[hidden]);
+    assert.doesNotMatch(JSON.stringify(data), /place_rules/);
+  }
+});
+
 test("preview graph paths respect the same visible people as the tree", async () => {
   const view = await call("PUT", "/api/admin/views/limited", { body: { name: "Limited", filter: { exclude_people: ["I2"] } } });
   assert.equal(view.status, 200);

@@ -9,16 +9,16 @@ const asMap = (x) => (Array.isArray(x) ? Object.fromEntries(x.filter(Boolean).ma
 const gendered = (sex, m, f, n) => (sex === "M" ? m : sex === "F" ? f : n);
 
 /**
- * Adjacency with typed edges. parents/children/spouses: Map id -> [ids], deduplicated, in data order.
+ * Adjacency with typed edges. Each map stores the visible neighbors in data order.
  * Links to IDs missing from `people` (cut by scoping) are ignored.
  */
 export function buildIndex(people, families) {
   const P = asMap(people), F = asMap(families);
   const ids = Object.keys(P);
-  const parents = new Map(), children = new Map(), spouses = new Map();
-  for (const id of ids) { parents.set(id, []); children.set(id, []); spouses.set(id, []); }
+  const parents = new Map(), children = new Map(), spouses = new Map(), siblings = new Map();
+  for (const id of ids) { parents.set(id, []); children.set(id, []); spouses.set(id, []); siblings.set(id, new Set()); }
   const add = (m, from, to) => {
-    if (!from || !to || from === to || !P[from] || !P[to]) return;
+    if (!from || !to || from === to || !m.has(from) || !m.has(to)) return;
     const list = m.get(from);
     if (!list.includes(to)) list.push(to);
   };
@@ -26,11 +26,17 @@ export function buildIndex(people, families) {
     if (!f) continue;
     const h = f.husband, w = f.wife;
     add(spouses, h, w); add(spouses, w, h);
+    // The family still records a sibling link when neither parent can appear in the path.
+    if (!parents.has(h) && !parents.has(w)) {
+      const kids = (f.children || []).filter((id) => siblings.has(id));
+      for (const from of kids) for (const to of kids) if (from !== to) siblings.get(from).add(to);
+      continue;
+    }
     for (const c of f.children || []) {
       for (const par of [h, w]) { add(parents, c, par); add(children, par, c); }
     }
   }
-  return { people: P, families: F, ids, parents, children, spouses };
+  return { people: P, families: F, ids, parents, children, spouses, siblings };
 }
 
 const has = (index, id) => !!id && index.parents.has(id);
@@ -39,6 +45,7 @@ function relWord(index, kind, to) {
   const sex = index.people[to]?.sex;
   if (kind === "parent") return gendered(sex, "father", "mother", "parent");
   if (kind === "child") return gendered(sex, "son", "daughter", "child");
+  if (kind === "sibling") return gendered(sex, "brother", "sister", "sibling");
   return gendered(sex, "husband", "wife", "spouse");
 }
 const KIND = { father: "parent", mother: "parent", parent: "parent", son: "child", daughter: "child", child: "child",
@@ -96,7 +103,8 @@ export function relationshipPath(index, a, b, { maxDepth = 40 } = {}) {
     const next = [];
     for (const x of frontier) {
       const cx = best.get(x);
-      const edges = [["parent", index.parents.get(x)], ["child", index.children.get(x)], ["spouse", index.spouses.get(x)]];
+      const edges = [["parent", index.parents.get(x)], ["child", index.children.get(x)],
+        ["sibling", index.siblings.get(x)], ["spouse", index.spouses.get(x)]];
       for (const [kind, ys] of edges) for (const y of ys) {
         const s = cx.s + (kind === "spouse" ? 1 : 0);
         const cy = best.get(y);
@@ -148,7 +156,7 @@ export function components(index) {
     seen.add(id);
     for (let i = 0; i < comp.length; i++) {
       const x = comp[i];
-      for (const y of [...index.parents.get(x), ...index.children.get(x), ...index.spouses.get(x)]) {
+      for (const y of [...index.parents.get(x), ...index.children.get(x), ...index.siblings.get(x), ...index.spouses.get(x)]) {
         if (!seen.has(y)) { seen.add(y); comp.push(y); }
       }
     }

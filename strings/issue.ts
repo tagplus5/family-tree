@@ -35,7 +35,12 @@ export type Issue = { message: string; severity: string; person: string | null }
 );
 
 export function issueFormatter(g: Genealogy, t: Templates) {
-  const name = (n: Name) => typeof n === "string" ? n : n.kind === "unknown" ? g.unknown : g[n.kind](n.surname);
+  const name = (n: Name) => {
+    if (typeof n === "string") return n;
+    if (n?.kind === "missingGiven") return g.missingGiven(n.surname);
+    if (n?.kind === "anonymous") return g.anonymous(n.surname);
+    return g.unknown;
+  };
   const date = (d: DateValue) => d.dateParts ? g.date(d.dateParts) : d.date;
   return ({ kind, params: p, message }: Issue, eventTypes: Record<string, string>): string => {
     const event = (type: string) => Object.hasOwn(eventTypes, type) ? eventTypes[type] : type;

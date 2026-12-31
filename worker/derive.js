@@ -339,10 +339,10 @@ export function checkIssues(people, families, research = {}, sources = {}) {
   const issue = (pid, severity, kind, message, params) =>
     issues.push({ person: pid, severity, kind, message, ...(params && { params }) });
   const issueDate = ({ date, dateParts }) => dateParts ? { date, dateParts } : { date };
-  const issueName = (person, display = person) => {
-    if (!display.nameKind) return display.name;
-    if (display.nameKind === "unknown") return { kind: "unknown" };
-    return { kind: display.nameKind, surname: pyStrip(person.names[0]?.surname || "") };
+  const issueName = (person) => {
+    if (!person.nameKind) return person.name;
+    if (person.nameKind === "unknown") return { kind: "unknown" };
+    return { kind: person.nameKind, surname: pyStrip(person.names[0]?.surname || "") };
   };
   const pdate = (e) => parseDate(get(e, "date"));
   const inP = (x) => has(P, x);
@@ -391,17 +391,17 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       issue(pid, "info", "conflicting-places", "Different birthplaces recorded: " + places, { places });
     }
     if (!p.sex) issue(pid, "warn", "missing-sex", "Sex is not recorded.");
-    const famc = p.famc.filter((fc) => has(F, fc));
+    const famc = p.famc.filter((fc) => has(F, fc) && (!F[fc].partial || F[fc].husband || F[fc].wife));
     if (famc.length > 1) {
       const parents = famc.map((fc) => {
         const f = F[fc];
         return [f.husband, f.wife].filter((x) => x && inP(x)).map((x) => P[x]);
       });
-      const names = parents.map((pair) => pair.map(displayName).join(" & "));
+      const names = parents.map((pair) => pair.map((p) => p.name).join(" & "));
       issue(pid, "error", "multiple-parents",
         "Attached to more than one set of parents: " + names.join(" | ") + ". Only one can be right " +
         "(unless one is an adoptive/step family — mark it so).",
-        { parents: parents.map((pair) => pair.map((p) => issueName(p, primaryName(p)))) });
+        { parents: parents.map((pair) => pair.map(issueName)) });
     }
     if (p.sex === "F") {
       const own = p.names.map((n) => (n.surname || "").trim()).filter((x) => x);
@@ -466,7 +466,7 @@ export function checkIssues(people, families, research = {}, sources = {}) {
       }
     }
     // one parent here, but that parent is half of a couple in another family: the children are probably the couple's
-    if (!f.husband !== !f.wife && f.children.length) {
+    if (!f.partial && !f.husband !== !f.wife && f.children.length) {
       const par = f.husband || f.wife;
       if (inP(par)) {
         const other = P[par].fams.find((x) => x !== fid && has(F, x) && F[x].husband && F[x].wife);
@@ -535,7 +535,7 @@ export function checkIssues(people, families, research = {}, sources = {}) {
         const others = ids.filter((o) => o !== pid).map((o) => P[o]);
         issue(pid, "error", "possible-duplicate",
           `Same exact death date (${P[pid].death.date}) as ${others.map((p) => p.name).join(", ")} — likely the same person entered twice.`,
-          { death: issueDate(P[pid].death), others: others.map((p) => issueName(p)) });
+          { death: issueDate(P[pid].death), others: others.map(issueName) });
       }
     }
   }

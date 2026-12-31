@@ -23,7 +23,8 @@ export async function fullBundle(env) {
       const p = full.people[r.person_id];
       if (p) p.profile = { text: r.text, generated_at: r.generated_at, model: r.model };
     }
-    derivedCache = { version: v, full, db: env.DB };
+    // Keep rule definitions server-side, outside the tree returned to clients.
+    derivedCache = { version: v, full, db: env.DB, placeRules: state.research.place_rules };
     scopedCache.clear();
   }
   return derivedCache;
@@ -31,7 +32,7 @@ export async function fullBundle(env) {
 
 /** The bundle as `access` sees it under `grant` (cached). */
 export async function scopeFor(env, access, grant) {
-  const { version, full } = await fullBundle(env);
+  const { version, full, placeRules } = await fullBundle(env);
   const key = JSON.stringify([version, access.principal, grant.tree_id, grant.view_id, access.personId, access.isOwner, grant.role, access.treeById[grant.tree_id]?.definition]);
   if (scopedCache.has(key)) return scopedCache.get(key);
   const t = access.treeById[grant.tree_id];
@@ -46,7 +47,7 @@ export async function scopeFor(env, access, grant) {
     view = filter;
   }
   const out = scopeBundle(full, {
-    tree, view, viewerPersonId: access.personId, isOwner: access.isOwner,
+    tree, view, placeRules, viewerPersonId: access.personId, isOwner: access.isOwner,
     helpers: { relationLabels: Derive.relationLabels, checkIssues: Derive.checkIssues },
   });
   out.me = { principal: access.principal, role: grant.role, tree: grant.tree_id, isOwner: access.isOwner };
