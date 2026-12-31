@@ -84,7 +84,7 @@ export function toProv({ rows = [], runs = [], proposals = [], base = "", detail
   for (const r of rows) {
     const actKey = r.batch_id || `c${r.id}`;
     const actId = `activity/${actKey}`;
-    const sources = (parse(r.sources, []) || []).map(source);
+    const sources = (r.sources || []).map(source);
     const used = [...sources];
     if (r.proposal_id) used.push(proposal(r.proposal_id));
     const cur = graph.get(actId);

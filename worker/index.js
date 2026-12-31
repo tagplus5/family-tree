@@ -816,7 +816,7 @@ async function provenance(c) {
   const pids = [...new Set([...rows.map((r) => r.proposal_id), ...runs.flatMap((r) => parse(r.proposal_ids, []) || [])].filter(Boolean))];
   const proposals = pids.length ? (await c.env.DB.prepare(`SELECT id, author, author_kind, created_at, reviewed_by, reviewed_at, status, kind FROM proposals WHERE id IN (${pids.map(() => "?").join(",")})`).bind(...pids).all()).results : [];
   rows = await scopedStrings(c, b, rows.map((r) => ({ ...r,
-    reason: b.scope.view.notes ? r.reason : null, sources: b.scope.view.sources ? r.sources : null,
+    reason: b.scope.view.notes ? r.reason : null, sources: b.scope.view.sources ? parse(r.sources, []) : [],
   })));
   const doc = Prov.toProv({ rows, runs, proposals, people: b.people, base: c.url.origin, detail: (c.access.isOwner || can.review(g)) && fullDetails(b) });
   return new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/ld+json; charset=utf-8", "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" } });
