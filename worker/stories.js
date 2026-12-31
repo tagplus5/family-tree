@@ -15,9 +15,8 @@ import { newBatchId, isConflict } from "./store.js";
 import { validateBatch, slugify } from "./research.js";
 import { detailsVisible } from "./edit-access.js";
 import { followAlias } from "./scope.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
-const M = S.api.stories;
 const linksIn = (body) => [...String(body || "").matchAll(/\[\[([^|\]]+)/g)].map((m) => m[1].trim());
 /** Everyone a story names: the people it's about and the people its body links. */
 export const storyPeople = (s) => (s ? [...(s.people || []), ...linksIn(s.body)] : []);
@@ -35,7 +34,7 @@ export async function route(c, p, m, { body, grantOrFail, scoped }) {
 
 async function editor(c, d, { grantOrFail, scoped }) {
   const g = grantOrFail(c, (d && d.tree) || c.url.searchParams.get("tree"));
-  if (!can.review(g) || c.access.kind === "agent") fail(403, M.editorsOnly);
+  if (!can.review(g) || c.access.kind === "agent") fail(403, S.api.stories.editorsOnly);
   return scoped(c, g);
 }
 
@@ -48,8 +47,8 @@ async function save(c, slug, d, deps) {
   if (slug) {
     row = await DB.prepare("SELECT data, version FROM stories WHERE slug = ?").bind(slug).first();
     before = row && parse(row.data, null);
-    if (!before || !storyVisible(b, before)) fail(404, M.noSuch(slug));
-    if (d.version != null && +d.version !== row.version) fail(409, M.changed, { version: row.version });
+    if (!before || !storyVisible(b, before)) fail(404, S.api.stories.noSuch(slug));
+    if (d.version != null && +d.version !== row.version) fail(409, S.api.stories.changed, { version: row.version });
   }
   const after = { ...(before || {}) };
   if (!before || d.title !== undefined) after.title = text(d.title, 300);
@@ -57,9 +56,9 @@ async function save(c, slug, d, deps) {
   if (!before || d.people !== undefined) after.people = [...new Set((Array.isArray(d.people) ? d.people : []).map(String))];
   if (!before || d.sources !== undefined) after.sources = Array.isArray(d.sources) ? d.sources.filter((x) => x && typeof x === "object").slice(0, 100) : [];
   if (d.era !== undefined) { if (text(d.era, 80)) after.era = text(d.era, 80); else delete after.era; }
-  if (!after.body.trim()) fail(400, M.bodyRequired);
+  if (!after.body.trim()) fail(400, S.api.stories.bodyRequired);
   const errs = validateBatch({ stories: [after] }, (id) => detailsVisible(b, followAlias(b.aliases, id)));
-  if (errs.length) fail(422, M.invalid, { errors: errs.map((e) => e.replace(/^stories\[0\]/, "story")) });
+  if (errs.length) fail(422, S.api.stories.invalid, { errors: errs.map((e) => e.replace(/^stories\[0\]/, "story")) });
 
   const t = now();
   if (before) after.revised = t.slice(0, 10);
@@ -83,7 +82,7 @@ async function save(c, slug, d, deps) {
         : DB.prepare("INSERT INTO stories (slug, data, updated_at, updated_by) VALUES (?, ?, ?, ?)").bind(slug, J(after), t, c.access.principal),
       logRow(c, { slug, op: before ? "revise" : "create", before, after, reason: d.reason, batch, t }),
     ]);
-  } catch (e) { if (isConflict(e) || /UNIQUE/i.test(String(e && e.message))) fail(409, M.changed); throw e; }
+  } catch (e) { if (isConflict(e) || /UNIQUE/i.test(String(e && e.message))) fail(409, S.api.stories.changed); throw e; }
   return json({ ok: true, story: after, version: before ? row.version + 1 : 1, batch }, before ? 200 : 201);
 }
 
@@ -91,7 +90,7 @@ async function remove(c, slug, d, deps) {
   const b = await editor(c, d, deps);
   const row = await c.env.DB.prepare("SELECT data, version FROM stories WHERE slug = ?").bind(slug).first();
   const before = row && parse(row.data, null);
-  if (!before || !storyVisible(b, before)) fail(404, M.noSuch(slug));
+  if (!before || !storyVisible(b, before)) fail(404, S.api.stories.noSuch(slug));
   const t = now(), batch = newBatchId();
   await write(c.env, [
     c.env.DB.prepare("DELETE FROM stories WHERE slug = ?").bind(slug),

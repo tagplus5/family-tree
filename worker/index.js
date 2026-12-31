@@ -56,44 +56,49 @@ import { UPLOAD_TYPES, imageType, safeMediaType } from "./media-types.js";
 import { stripImageMetadata } from "./image-meta.js";
 import { documentType, FILE_LIMIT, REPORT_LIMIT } from "./documents.ts";
 import { isUploadPath, handleUpload } from "./upload-slots.js";
-import { S } from "../strings/index.ts";
+import { S, withMessages } from "./messages.js";
+import { api as english } from "../strings/en/api.ts";
 import { isLocale } from "../strings/locale.ts";
 
 const TODO_STATUSES = ["open", "in_progress", "needs_review", "done", "wont_do"];
 const PRIORITY = ["high", "medium", "low"];
 
 export default {
-  async fetch(request, env, ctx) {
-    env = withResilientDB(env); // ride out D1's brief refusals instead of failing the request (worker/d1-retry.js)
-    const url = new URL(request.url);
-    const isApi = url.pathname.startsWith("/api/");
-    const isMedia = url.pathname.startsWith("/media/");
-    const isMcp = Mcp.isMcpPath(url.pathname);
-    // one-time upload links (get_upload_link): the token is the credential, so this comes before the Access check
-    if (isUploadPath(url.pathname)) return uploadLink(request, env, ctx, url);
-    if (!isApi && !isMedia && !isMcp) return env.ASSETS.fetch(request);
-
-    // the MCP endpoint may sit behind its own Access application (Managed OAuth), with its own audience tag
-    const ident = await identify(request, env, isMcp ? { extraAud: Mcp.audiences(env) } : undefined);
-    if (!ident.ok) return isMcp ? Mcp.unauthorized(ident.error) : json({ error: ident.error }, 403);
-    const origin = request.headers.get("Origin");
-    if (isApi && !["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== url.origin) {
-      return json({ error: S.api.http.crossOrigin }, 403);
-    }
-    if (!env.DB) return json({ error: S.api.http.noDatabase }, 500);
-    try {
-      const access = await resolveAccess(env, ident);
-      const c = { request, env, ctx, url, access, ident };
-      if (isMedia) return await media(c);
-      if (isMcp) return await Mcp.handle(c, { route, scoped, grantOrFail, downloadDocument });
-      return await route(c);
-    } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message, ...(e.extra || {}) }, e.status);
-      console.error("private route failed", { name: e?.name });
-      return json({ error: S.api.http.internalError }, 500);
-    }
+  fetch(request, env, ctx) {
+    return withMessages(request, () => handleRequest(request, env, ctx));
   },
 };
+
+async function handleRequest(request, env, ctx) {
+  env = withResilientDB(env); // ride out D1's brief refusals instead of failing the request (worker/d1-retry.js)
+  const url = new URL(request.url);
+  const isApi = url.pathname.startsWith("/api/");
+  const isMedia = url.pathname.startsWith("/media/");
+  const isMcp = Mcp.isMcpPath(url.pathname);
+  // one-time upload links (get_upload_link): the token is the credential, so this comes before the Access check
+  if (isUploadPath(url.pathname)) return uploadLink(request, env, ctx, url);
+  if (!isApi && !isMedia && !isMcp) return env.ASSETS.fetch(request);
+
+  // the MCP endpoint may sit behind its own Access application (Managed OAuth), with its own audience tag
+  const ident = await identify(request, env, isMcp ? { extraAud: Mcp.audiences(env) } : undefined);
+  if (!ident.ok) return isMcp ? Mcp.unauthorized(ident.error) : json({ error: ident.error }, 403);
+  const origin = request.headers.get("Origin");
+  if (isApi && !["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== url.origin) {
+    return json({ error: S.api.http.crossOrigin }, 403);
+  }
+  if (!env.DB) return json({ error: S.api.http.noDatabase }, 500);
+  try {
+    const access = await resolveAccess(env, ident);
+    const c = { request, env, ctx, url, access, ident };
+    if (isMedia) return await media(c);
+    if (isMcp) return await Mcp.handle(c, { route, scoped, grantOrFail, downloadDocument });
+    return await route(c);
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message, ...(e.extra || {}) }, e.status);
+    console.error("private route failed", { name: e?.name });
+    return json({ error: S.api.http.internalError }, 500);
+  }
+}
 
 /** PUT /upload/<token>: the file goes through the site's own upload route as the member who asked for the link. */
 async function uploadLink(request, env, ctx, url) {
@@ -941,7 +946,8 @@ async function addDocument(c) {
   await c.env.MEDIA.put(key, stored, { httpMetadata: { contentType } });
   await c.env.DB.prepare("INSERT INTO uploads (key, uploaded_by, uploaded_at, content_type, bytes, original_name) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(key, self(c), now(), image || contentType, stored.byteLength, name).run();
-  const reason = report ? S.api.uploads.addReport : S.api.uploads.addAttachment;
+  // The reason is part of the shared edit history.
+  const reason = report ? english.uploads.addReport : english.uploads.addAttachment;
   const payload = { reason, ops: people.map((pid) => ({ op: "media.attach", person: pid, file: key, type, caption: title || name, ...(source ? { source } : {}) })) };
   const direct = can.review(g) && c.access.kind !== "agent";
   const result = direct ? await edit(c, { tree: g.tree_id, ...payload })

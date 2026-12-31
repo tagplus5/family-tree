@@ -1,5 +1,5 @@
 // A scoped family can contain a reduced set of people. Editing its underlying row requires the full family.
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 import { canReadDisclosure } from "./bundle.js";
 import { parse } from "./db.js";
 import { followAlias } from "./scope.js";

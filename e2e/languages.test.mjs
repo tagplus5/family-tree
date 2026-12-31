@@ -9,11 +9,11 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "denied", "offline", "slow", "footer"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "suggest"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
-  for (const principal of ["chat"]) {
+  for (const principal of ["editor", "chat"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -46,7 +46,7 @@ async function choose(page, locale, live = true) {
 test("four languages beside the theme, keyboard access and explicit pinning of a detected language", async (t) => {
   const page = await open(t, "reader", "uk-UA");
   assert.equal(await lang(page), "uk");
-  assert.equal(await page.locator('.site-nav a[href="#/people"]').innerText(), "Люди");
+  assert.equal(await page.locator("main h1").innerText(), "Люди");
   const button = page.locator(".site-header .language-switch #language");
   assert.equal(await button.count(), 1);
   assert.ok(await page.locator(".site-header .language-switch + #theme, .site-header #theme + .language-switch").count());
@@ -64,7 +64,7 @@ test("four languages beside the theme, keyboard access and explicit pinning of a
   assert.equal(await lang(device), "uk");
   const other = await open(t, "other", "fr-FR");
   assert.equal(await lang(other), "en");
-  assert.equal(await other.locator('.site-nav a[href="#/people"]').innerText(), "People");
+  assert.equal(await other.locator("main h1").innerText(), "People");
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {
@@ -77,6 +77,57 @@ test("the shared footer displays the same calendar day in the current language",
   assert.match(await footer.innerText(), /May 1, 2024/);
   await choose(page, "es");
   assert.match(await footer.innerText(), /1.*may.*2024/);
+});
+
+test("language changes keep filters, the current tree and unsaved edits", async (t) => {
+  let loads = 0;
+  const page = await open(t, "owner", "en-US", "/people?q=Eva", (p) => {
+    p.on("request", (r) => { if (new URL(r.url()).pathname === "/api/tree") loads++; });
+  });
+  const before = loads;
+  const url = page.url();
+  await choose(page, "es");
+  assert.equal(page.url(), url);
+  assert.equal(await page.locator("#pf-q").inputValue(), "Eva");
+  assert.equal(await page.locator("main h1").innerText(), "Personas");
+  assert.match(await page.title(), /Personas/);
+  await page.locator('#pf-out a[href="#/person/I5"]').first().click();
+  await page.locator('[data-w="event"]').click();
+  const draft = page.locator('#w-form input[name="place"]'), type = page.locator('#w-form select[name="type"]');
+  await draft.fill("Example City");
+  await type.selectOption("Occupation");
+  const label = await type.locator("option:checked").innerText();
+  await choose(page, "ru");
+  assert.equal(await draft.inputValue(), "Example City");
+  assert.equal(await type.inputValue(), "Occupation");
+  assert.notEqual(await type.locator("option:checked").innerText(), label);
+  assert.match(await page.title(), /Eva Novák/);
+  assert.equal(loads, before);
+  await page.reload();
+  await page.locator("#language").waitFor();
+  assert.equal(await lang(page), "ru");
+});
+
+test("shared edits and suggestions keep generated reasons stable and preserve authored notes", async (t) => {
+  const note = "Example — café № 1";
+  for (const [principal, endpoint] of [["editor", "edit"], ["suggest", "proposals"]]) {
+    const page = await open(t, principal, "es-MX", "/place/leeds");
+    const path = "/api/" + endpoint;
+    await page.route((url) => url.pathname === path, (r) => r.fulfill({ status: 409, json: { error: "Example conflict" } }));
+    await page.locator(".place-layout aside .btn-row .btn").first().click();
+    const form = page.locator(".place-form");
+    await form.locator("textarea").fill(note);
+    for (const locale of ["es", "uk"]) {
+      if (locale !== "es") await choose(page, locale);
+      const request = page.waitForRequest((r) => new URL(r.url()).pathname === path);
+      await form.locator("button.primary").click();
+      const data = (await request).postDataJSON();
+      const payload = data.payload || data;
+      assert.equal(payload.reason, "Change the place Leeds, England");
+      assert.equal(payload.ops[0].note, note);
+      if (data.payload) assert.equal(data.rationale, payload.reason);
+    }
+  }
 });
 
 test("an open desktop chat leaves the language choices accessible and keeps its draft without refetching", async (t) => {
@@ -107,6 +158,22 @@ test("an open desktop chat leaves the language choices accessible and keeps its 
   assert.equal(await draft.inputValue(), "Keep my draft");
   assert.deepEqual({ visible, focused: await page.locator("#language:focus").count(), loads },
     { visible: true, focused: 1, loads: 1 });
+});
+
+test("the header leaves an open tree profile and its zoom intact", async (t) => {
+  const page = await open(t, "chart", "en-US", "/tree/I1?view=fan&person=I1");
+  const name = await page.locator("#tree-profile-name").innerText(), url = page.url();
+  await page.locator('[data-z="in"]').click();
+  const transform = await page.locator("#tg").getAttribute("transform");
+  assert.ok(transform);
+  await page.locator("#language").click();
+  await page.keyboard.press("Escape");
+  for (const locale of ["ru", "uk", "es", "en"]) {
+    await choose(page, locale);
+    assert.equal(page.url(), url);
+    assert.equal(await page.locator("#tree-profile-name").innerText(), name);
+    assert.equal(await page.locator("#tg").getAttribute("transform"), transform);
+  }
 });
 
 test("a failed save can be retried on a small screen", async (t) => {
@@ -167,7 +234,7 @@ test("a missing language download still opens the site in English without saving
     p.on("request", (r) => { if (r.method() === "PUT") writes++; });
   });
   assert.equal(await lang(page), "en");
-  assert.equal(await page.locator('.site-nav a[href="#/people"]').innerText(), "People");
+  assert.equal(await page.locator("main h1").innerText(), "People");
   await page.locator('.language-switch [role="alert"]').waitFor();
   assert.equal(writes, 0);
   await page.reload();
@@ -190,7 +257,7 @@ test("a slow save keeps the language active and prevents conflicting writes", as
     await button.waitFor();
     await button.press("Enter");
     assert.equal(await button.getAttribute("aria-expanded"), "false");
-    assert.equal(await page.locator('.site-nav a[href="#/people"]').innerText(), "Personas");
+    assert.equal(await page.locator("main h1").innerText(), "Personas");
   } finally { release(); }
   assert.equal((await saved).status(), 200);
   await page.locator('#language[aria-busy="false"]').waitFor();

@@ -4,7 +4,7 @@ import { plural } from "../format.ts";
 
 const oneOf = (field: string, allowed: readonly string[]): string => `${field} must be one of ${allowed.join(", ")}`;
 
-/** The SITE_CREDENTIALS_KEY setup steps (secrets.KEY_HELP). */
+/** The SITE_CREDENTIALS_KEY setup steps. */
 const keyHelp = "Set SITE_CREDENTIALS_KEY (32 random bytes, base64) on the Worker, then try again:\n"
   + "  openssl rand -base64 32\n"
   + "  npx wrangler secret put SITE_CREDENTIALS_KEY --name family-tree";

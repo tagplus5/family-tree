@@ -4,11 +4,10 @@ import { useData } from "../data";
 import { branchColor, isUnknown, useTitle } from "../lib";
 import { storyExcerpt } from "../storyLinks";
 import type { Story } from "../types";
-import { S } from "../../../strings/index.ts";
-
-const T = S.browse.stories, DR = T.draft;
+import { useStrings } from "../i18n";
 
 export function StoryCard({ story }: { story: Story }) {
+  const T = useStrings().browse.stories;
   const { D, branches } = useData();
   const color = branchColor(story.branch || "other", branches);
   return (
@@ -22,18 +21,19 @@ export function StoryCard({ story }: { story: Story }) {
 
 /** Editors with the agents set up: draft a new story, which arrives in Suggestions for review. */
 function DraftForm() {
+  const DR = useStrings().browse.stories.draft;
   const { D, people, api } = useData();
   const [chosen, setChosen] = useState<string[]>([]), [pick, setPick] = useState(""), [instructions, setInstructions] = useState(""), [length, setLength] = useState("medium");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<string | null>("");
   const navigate = useNavigate();
   const add = (value: string) => {
     const id = (value.match(/\(([^)]+)\)\s*$/) || [])[1];
-    if (id && D.people[id] && !D.people[id].private && !chosen.includes(id)) setChosen([...chosen, id]);
+    if (id && D.people[id] && !D.people[id].private && !chosen.includes(id)) { setChosen([...chosen, id]); setMsg(""); }
     setPick("");
   };
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!chosen.length) { setMsg(DR.needPerson); return; }
+    if (!chosen.length) { setMsg(null); return; }
     try {
       await api("POST", "agent/runs", { kind: "story", mode: "draft", people: chosen, instructions: instructions || undefined, length });
       navigate("/research/agents");
@@ -59,7 +59,7 @@ function DraftForm() {
           <select name="length" aria-label={DR.length} value={length} onChange={(e) => setLength(e.target.value)}>
             <option value="short">{DR.lengths.short}</option><option value="medium">{DR.lengths.medium}</option><option value="long">{DR.lengths.long}</option>
           </select>
-          <button className="btn primary">{DR.submit}</button><span id="sd-msg" className="small muted">{msg}</span>
+          <button className="btn primary">{DR.submit}</button><span id="sd-msg" className="small muted">{msg ?? DR.needPerson}</span>
         </div>
       </form>
     </details>
@@ -67,6 +67,7 @@ function DraftForm() {
 }
 
 export function Stories() {
+  const T = useStrings().browse.stories;
   const { D, ai } = useData();
   useTitle(T.title);
   const stories = D.research.stories || [];

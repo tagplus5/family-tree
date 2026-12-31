@@ -1,11 +1,9 @@
 // Helpers shared by the browse pages (home, branch, people, tree, map, timeline).
 import { Link } from "react-router";
 import { useData } from "../../data";
-import { years } from "../../lib";
-import { STATUS_LABEL } from "../../tree";
+import { useLabels, useStrings } from "../../i18n";
 import { useBranchStyle } from "../../ui";
 import type { Branch, Event, Person, Tree } from "../../types";
-import { S } from "../../../../strings/index.ts";
 
 // Fields /api/tree carries that types.ts doesn't declare (yet).
 export type BEvent = Event & { placeKey?: string; misfiled?: boolean };
@@ -29,6 +27,8 @@ export function useBrowse() {
 
 /** A person card in the people grids. */
 export function PCard({ p }: { p: BPerson }) {
+  const S = useStrings();
+  const { years, STATUS_LABEL } = useLabels();
   const bstyle = useBranchStyle();
   return (
     <Link className="p-card" to={`/person/${p.id}`} style={bstyle(p.branch)}>

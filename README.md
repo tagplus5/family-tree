@@ -22,7 +22,7 @@
 
 ## Interface language
 
-Use the language button beside the theme button in the header to choose English, Russian, Ukrainian or Spanish. Switching changes the shared header and loading messages in place, keeping the open tree, filters and unsaved edits. Names, stories, notes and source text stay as written.
+Use the language button beside the theme button in the header to choose English, Russian, Ukrainian or Spanish. The page changes in place, keeping the open tree, filters and unsaved edits. Names, stories, notes and source text stay as written.
 
 Until you choose a language, the site uses the first supported language in your browser’s preference list, including regional variants such as `es-MX`. It falls back to English. Choosing a language, even the one already shown, saves it to your account for every tree and device. The standalone preview from `tools/serve.py` has no accounts and remembers the choice only in that browser.
 
@@ -143,7 +143,8 @@ npm run screenshots     # regenerate docs/screenshots from the example family
 ```
 
 - The site is React and TypeScript in `web/src`. The Worker is plain ES modules in `worker/`. The Python tools in `tools/` use only the standard library.
-- All user-facing text lives in `strings/` (`npm run check:strings`).
+- Keep interface text and API messages in the matching files under `strings/{en,ru,uk,es}/`. Use `useStrings()` or `useLabels()` inside components. Keep stored keys, operation values and authored data independent of the display language. The site uses `strings/en/provenance.ts` for generated text saved in shared history. Run `npm run check:strings`, `npm run typecheck` and `node --test tests/strings.test.mjs` after catalog edits.
+- `GET /api/me` returns `uiLocale`. Signed-in viewers can save their own choice with `PUT /api/me/locale` and a JSON body such as `{"locale":"uk"}`. The site sends `X-UI-Locale` on API requests for translated messages. Other clients receive English by default.
 - Test against the fictional family in `example/`, never against real data. [AGENTS.md](AGENTS.md) has the full conventions.
 - `npm install` turns on git hooks that block private data from commits. Don't bypass them.
 

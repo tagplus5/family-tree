@@ -3,6 +3,7 @@
 // comment box (findings' "Discuss" fills it in).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
 
 /** Reload the page after a write (the tree is loaded once; the hash keeps the route). */
 export const reloadPage = () => location.reload();
@@ -76,7 +77,7 @@ export function PersonProvider({ id, children }: { id: string; children: ReactNo
 
   const change = useCallback(async (ops: any[], m: QueueMeta = {}) => {
     if (!editor) { queue(ops, m); return true; }
-    try { await api("POST", "edit", { reason: m.reason || "Edit", ops }); reloadPage(); return true; }
+    try { await api("POST", "edit", { reason: m.reason || provenance.edit, ops }); reloadPage(); return true; }
     catch (e: any) { alert(e.message); return false; }
   }, [editor, api, queue]);
 

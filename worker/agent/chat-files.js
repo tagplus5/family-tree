@@ -1,9 +1,8 @@
 // Read chat evidence on demand. Only file references already shared by this tree's scoped bundle can reach R2.
-import { S } from "../../strings/index.ts";
+import { S } from "../messages.js";
 import { documentType } from "../documents.ts";
 import { BudgetError, checkDaily, costOf } from "./config.js";
 
-const T = S.api.chat.files;
 const VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT = 10_000;
@@ -54,6 +53,7 @@ export function personRecordFiles(b, person) {
 }
 
 export function recordFiles(b, { person, source }) {
+  const T = S.api.chat.files;
   if (!person && !source) return { error: T.targetRequired };
   if (person && (!Object.hasOwn(b.people, person) || b.people[person].private)) return { error: T.notVisible };
   if (source && !Object.hasOwn(b.sources || {}, source)) return { error: T.notVisible };
@@ -65,6 +65,7 @@ export function recordFiles(b, { person, source }) {
 }
 
 export function chatSourceView(b, id) {
+  const T = S.api.chat.files;
   if (!Object.hasOwn(b.sources || {}, id)) return { error: T.notVisible };
   const { title, type, author, publication, repository, url, note, text } = b.sources[id];
   const { files } = recordFiles(b, { source: id });
@@ -112,6 +113,7 @@ function excerpt(meta, text, offset, method) {
 }
 
 export async function readRecordFile(env, bundle, { person, source, file, offset = 0, focus }, { meter } = {}) {
+  const T = S.api.chat.files;
   const found = recordFiles(bundle, { person, source });
   if (found.error) return found;
   const entry = found.files.find((item) => item.file === file);

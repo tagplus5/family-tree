@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { store, useData } from "./data";
 import { Chat } from "./Chat";
-import { isUnknown, useSite, years } from "./lib";
+import { isUnknown, useSite } from "./lib";
 import { indexFor, search } from "./search";
-import { useLanguage, useStrings } from "./i18n";
+import { useLabels, useLanguage, useStrings } from "./i18n";
 import { languages, type Locale } from "../../strings/locale.ts";
 import { formatDate } from "../../strings/format.ts";
 
@@ -23,13 +23,14 @@ function BranchColors() {
 
 function Search() {
   const S = useStrings(), T = S.common.shell;
+  const { years } = useLabels();
   const { D, branches } = useData();
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [sel, setSel] = useState(-1);
   const navigate = useNavigate();
   const box = useRef<HTMLDivElement>(null);
   // Names first, including alternate names, spelling variants and sound-alikes; the last row searches every record.
-  const hits = useMemo(() => (q.trim() ? search(indexFor(D), q, { kinds: ["person"], namesOnly: true }) : [])
-    .filter((h) => !isUnknown(D.people[h.id])).slice(0, 10), [q, D]);
+  const hits = useMemo(() => (q.trim() ? search(indexFor(D, S), q, { kinds: ["person"], namesOnly: true }) : [])
+    .filter((h) => !isUnknown(D.people[h.id])).slice(0, 10), [q, D, S]);
   const allPath = `/search?q=${encodeURIComponent(q.trim())}`;
   useEffect(() => {
     const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };

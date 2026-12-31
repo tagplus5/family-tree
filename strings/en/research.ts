@@ -1,4 +1,5 @@
 // User-facing text: research. See strings/index.ts for the conventions.
+import { count, form } from "../format.ts";
 
 export const research = {
   title: "Research",
@@ -18,7 +19,7 @@ export const research = {
     findings: { title: "Findings", none: "none yet", link: "Review →" },
     problems: {
       title: "Data problems",
-      detail: (warnings: number) => `errors, plus ${warnings} warnings, found automatically on each build.`,
+      detail: (warnings: number) => `Errors found automatically on each build · ${count("en", warnings, "warning", "warnings")}`,
       link: "Review →",
     },
     tasks: { title: "Open tasks", high: (n: number) => `${n} high priority`, link: "See list →" },
@@ -54,6 +55,18 @@ export const research = {
       "marriage-age": "Implausible marriage ages",
       "death-before-birth": "Death before birth",
       age: "Implausible lifespans",
+      "married-surname": "Only the married surname is recorded",
+      "one-parent-family": "Only one parent is recorded",
+      "event-outside-life": "Events outside the person’s lifetime",
+      "duplicate-event": "Duplicate events",
+      "cited-after-record": "Events after the cited census",
+      "duplicate-person": "Possible duplicate person",
+      "duplicate-family": "Possible duplicate family",
+      "swapped-spouses": "Spouse roles reversed",
+      "repeated-event": "Repeated event",
+      "empty-record": "Empty record",
+      disconnected: "No connection to the home person",
+      "place-format": "Inconsistent place names",
     },
   },
 
@@ -80,6 +93,7 @@ export const research = {
     status: { open: "Open", in_progress: "In progress", needs_review: "Needs review", done: "Done", wont_do: "Won’t do" },
     filters: { active: "Active", mine: "Assigned to me", unassigned: "Unassigned", needs_review: "Needs review", done: "Done", all: "All" },
     history: {
+      events: { created: "Created", assigned: "Assigned", edited: "Edited", status: "Status", comment: "Comment", proposal: "Suggestion" },
       assignedTo: (to: string) => `→ ${to}`,
       unassigned: "unassigned",
       suggestion: (n: number | string) => `suggestion #${n}`,
@@ -114,6 +128,8 @@ export const research = {
 
   queue: {
     intro: "Research from relatives and AI agents waits here until an editor approves it. Approved findings, log entries and to-dos are added to the tree; nothing is applied without review.",
+    kind: { edit: "Edit", research: "Research" },
+    status: { open: "Waiting", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn" },
     filters: { open: "Waiting", approved: "Approved", rejected: "Rejected", all: "All" },
     loading: "Loading…",
     emptyWaiting: "Nothing waiting for review.",
@@ -129,7 +145,7 @@ export const research = {
       proposedChanges: "Proposed changes",
       why: "Why:",
       source: "Source:",
-      resolves: (ids: (number | string)[]) => `Resolves finding ${ids.map((x) => `#${x}`).join(", ")}.`,
+      resolves: (ids: (number | string)[]) => `Resolves ${ids.length === 1 ? "finding" : "findings"} ${ids.map((x) => `#${x}`).join(", ")}.`,
       findings: "Findings",
       statusChanges: "Status changes",
       storyRevisions: "Story revisions",
@@ -142,7 +158,8 @@ export const research = {
       newTodos: "New to-dos",
       closes: "Closes",
       todoRef: (id: number | string) => `to-do #${id}`,
-      searchesLogged: (n: number) => `${n} searches logged`,
+      searchResult: { found: "Found", nil: "Nothing found", inconclusive: "Inconclusive" },
+      searchesLogged: (n: number) => `${count("en", n, "search", "searches")} logged`,
       approve: "Approve",
       reject: "Reject…",
       withdraw: "Withdraw",
@@ -182,8 +199,7 @@ export const research = {
         findings: "Findings only",
       },
       person: "Person (optional)",
-      // "Up to <input> items"
-      limit: { before: "Up to", after: "items" },
+      limit: { before: "Item limit", after: "per run" },
       dryRun: "Dry run",
       start: "Start review",
     },
@@ -191,8 +207,7 @@ export const research = {
       title: "Review the story library",
       subtitle: "· audit every story, suggest fixes, and start new stories",
       help: "The agent checks every published story against what the tree now records: claims the records contradict or don't record, and links to people who were merged or removed. Each fix is a suggested revision, shown as a diff in Suggestions; nothing published changes until an editor approves it. It then ranks people, and events several people share, by how much sourced material exists and whether a story covers them, and starts story-writer runs for the best ones, each with a brief. Each started run counts against today's run budget. People your view keeps private are never a story's subject.",
-      // "Start up to <input> new stories"
-      count: { before: "Start up to", after: "new stories" },
+      count: { before: "New stories to start", after: "at most" },
       instructions: "Anything to focus on (optional)",
       start: "Start review",
     },
@@ -207,12 +222,12 @@ export const research = {
       runs: number; runsPerDay: number | string; usd: string; usdPerDay: string; usdPerRun: string;
       searches: number | string; minutes: number | string;
       models: { research: string; quality: string; library: string; stories: string; relatives: string };
-    }) => `Today: ${x.runs} of ${x.runsPerDay} runs, $${x.usd} of $${x.usdPerDay} · up to $${x.usdPerRun}, ${x.searches} searches and ${x.minutes} minutes per run · models: research ${x.models.research}, review ${x.models.quality}, library ${x.models.library}, stories ${x.models.stories}, relatives ${x.models.relatives}`,
+    }) => `Today: ${x.runs} of ${x.runsPerDay} ${form("en", +x.runsPerDay, "run", "runs")}, ${x.usd} of ${x.usdPerDay} · up to ${x.usdPerRun}, ${x.searches} ${form("en", +x.searches, "search", "searches")} and ${x.minutes} ${form("en", +x.minutes, "minute", "minutes")} per run · models: research ${x.models.research}, review ${x.models.quality}, library ${x.models.library}, stories ${x.models.stories}, relatives ${x.models.relatives}`,
     startedByLibrary: "started by a library review",
     todo: (id: number | string) => `To-do #${id}`,
-    usage: (steps: number, tokens: string) => `${steps} model responses · ${tokens} tokens`,
-    suggestionLabel: "suggestion",
-    steps: (n: number) => `${n} steps`,
+    usage: (steps: number, tokens: number) => `${count("en", steps, "model response", "model responses")} · ${count("en", tokens, "token", "tokens")}`,
+    suggestionLabel: (n: number) => n === 1 ? "suggestion" : "suggestions",
+    steps: (n: number) => count("en", n, "step", "steps"),
     stop: "Stop",
     empty: "No runs yet.",
 
@@ -241,7 +256,7 @@ export const research = {
       flagText: (text: string) => `: “${text}”`,
       flagRecords: (says: string) => ` (records: ${says})`,
       summary: (checked: number, planned: number, flagged: number, revised: number, started: number, of: number) =>
-        `${checked} of ${planned} stories checked · ${flagged} flagged by the checks · ${revised} revisions suggested · ${started} of ${of} new stories started`,
+        `${checked} of ${count("en", planned, "story", "stories")} checked · ${flagged} flagged by the checks · ${count("en", revised, "revision", "revisions")} suggested · ${started} of ${count("en", of, "new story", "new stories")} started`,
       stories: "Stories",
       head: { story: "Story", checks: "Checks found", verdict: "Verdict" },
       // "revision <link>#12</link> waiting"
@@ -252,6 +267,7 @@ export const research = {
       score: (score: number | string) => ` · score ${score}`,
       coveredBy: (slugs: string[]) => ` · covered by ${slugs.join(", ")}`,
       storyRuns: "Story runs started",
+      length: { short: "short", medium: "medium", long: "long" },
     },
 
     relatives: {
@@ -263,9 +279,10 @@ export const research = {
       hints: (hints: string) => ` · hints: ${hints}`,
       born: (s: string) => `b. ${s}`,
       died: (s: string) => `d. ${s}`,
-      // "<b>3</b> suggested · … searches logged" then " in <link>suggestion #12</link>"
+      // "Suggested: <b>3</b> · … searches logged" then " in <link>suggestion #12</link>"
+      suggested: "Suggested:",
       counts: (living: number, already: number, searches: number) =>
-        ` suggested · ${living} possibly living (not researched) · ${already} already in the tree · ${searches} searches logged`,
+        ` · ${living} possibly living (not researched) · ${already} already in the tree · ${count("en", searches, "search", "searches")} logged`,
       loggedIn: "in",
       head: { relative: "Relative", of: "Of", confidence: "Confidence", suggestion: "Suggestion" },
       living: (n: number) => `Possible living relative${n > 1 ? "s" : ""}, not researched: `,

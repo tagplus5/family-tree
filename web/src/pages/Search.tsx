@@ -4,20 +4,20 @@ import { Link, useSearchParams } from "react-router";
 import { useData } from "../data";
 import { useTitle } from "../lib";
 import { indexFor, hitPath, Marked, search, type Kind } from "../search";
-import { S } from "../../../strings/index.ts";
+import { useStrings } from "../i18n";
 
-const L = S.browse.search;
 const KINDS: Kind[] = ["person", "story", "finding", "todo", "source"];
 const PAGE = 50;
 
 export function Search() {
+  const S = useStrings(), L = S.browse.search;
   const { D } = useData();
   useTitle(L.title);
   const [params, setParams] = useSearchParams();
   const q = params.get("q") || "", kind = (params.get("kind") || "") as Kind | "", variants = params.get("variants") !== "0";
   const [shown, setShown] = useState(PAGE);
   const set = (k: string, v: string | null) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); setShown(PAGE); };
-  const all = useMemo(() => search(indexFor(D), q, { variants }), [D, q, variants]);
+  const all = useMemo(() => search(indexFor(D, S), q, { variants }), [D, S, q, variants]);
   const counts = useMemo(() => Object.fromEntries(KINDS.map((k) => [k, all.filter((h) => h.kind === k).length])), [all]);
   const hits = kind ? all.filter((h) => h.kind === kind) : all;
   const meaning = useMeaning(q);
@@ -32,9 +32,9 @@ export function Search() {
       <p className="muted small">{L.hint}</p>
       {q.trim() && <>
         <div className="filters" role="group" aria-label={L.title}>
-          <button type="button" className={`btn ${kind ? "" : "primary"}`} aria-pressed={!kind} onClick={() => set("kind", null)}>{L.all} ({all.length})</button>
+          <button type="button" className={`btn ${kind ? "" : "primary"}`} aria-pressed={!kind} onClick={() => set("kind", null)}>{L.all} ({all.length.toLocaleString(S.locale)})</button>
           {KINDS.filter((k) => counts[k]).map((k) => (
-            <button key={k} type="button" className={`btn ${kind === k ? "primary" : ""}`} aria-pressed={kind === k} onClick={() => set("kind", k)}>{L.kinds[k]} ({counts[k]})</button>
+            <button key={k} type="button" className={`btn ${kind === k ? "primary" : ""}`} aria-pressed={kind === k} onClick={() => set("kind", k)}>{L.kinds[k]} ({counts[k].toLocaleString(S.locale)})</button>
           ))}
         </div>
         <p className="muted small" aria-live="polite">{hits.length ? L.count(hits.length) : L.none}</p>

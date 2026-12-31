@@ -4,12 +4,11 @@
 import { RANK } from "./research.js";
 import { documentType } from "./documents.ts";
 import { cleanPlace, placeText } from "./derive.js";
-import { S as Strings } from "../strings/index.ts";
-
-const M = Strings.api.ops; // `S` below is the working state
+import { S as Strings } from "./messages.js";
+import { api as english } from "../strings/en/api.ts";
 
 export class OpError extends Error {
-  constructor(message, index) { super(index != null ? M.atOp(index + 1, message) : message); this.index = index; }
+  constructor(message, index) { super(index != null ? Strings.api.ops.atOp(index + 1, message) : message); this.index = index; }
 }
 
 const clone = (x) => (x === undefined ? undefined : structuredClone(x));
@@ -86,6 +85,7 @@ function maxFid(list, p) {
 // `knower` is who personal knowledge is credited to: the person the change is made for (an agent applying a change on
 // someone's behalf passes them), never the agent itself.
 export function applyOps(state, ops, { actor = "unknown", knower = actor, now = new Date().toISOString(), newId } = {}) {
+  const M = Strings.api.ops;
   if (!Array.isArray(ops) || !ops.length) throw new OpError(M.opsRequired);
   if (ops.length > 500) throw new OpError(M.tooMany);
   const S = { people: { ...state.people }, families: { ...state.families }, sources: { ...state.sources }, statuses: { ...state.statuses }, media_map: { ...(state.media_map || {}) }, aliases: { ...(state.aliases || {}) }, places: { ...(state.places || {}) } };
@@ -176,7 +176,7 @@ export function applyOps(state, ops, { actor = "unknown", knower = actor, now = 
     // says), dated, and counted as evidence like any other source. Agents can't claim it.
     if (c && (c.personal === true || c.personal === "true")) {
       if (/^(agent|service):/.test(String(knower))) throw new OpError(M.personalNotForAgents, i);
-      const out = { personal: true, title: M.personalTitle, by: knower, accessed: now.slice(0, 10) };
+      const out = { personal: true, title: english.ops.personalTitle, by: knower, accessed: now.slice(0, 10) };
       for (const k of ["note", "text"]) if (c[k]) out[k] = String(c[k]).slice(0, 4000);
       for (const [k, allowed] of Object.entries(CITATION_ENUMS)) if (c[k] != null && c[k] !== "") { if (!allowed.includes(String(c[k]))) throw new OpError(M.citationEnum(k, allowed), i); out[k] = String(c[k]); }
       return out;

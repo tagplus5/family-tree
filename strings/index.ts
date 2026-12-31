@@ -1,21 +1,12 @@
-// Static English messages for pages and Worker handlers without a language context.
-import { common } from "./en/common.ts";
-import { browse } from "./en/browse.ts";
-import { person } from "./en/person.ts";
-import { research } from "./en/research.ts";
-import { admin } from "./en/admin.ts";
-import { api } from "./en/api.ts";
-import { places } from "./en/places.ts";
-
-export const S = { common, browse, person, research, admin, api, places } as const;
-export type Strings = typeof S;
-export { plural, list } from "./format.ts";
-
-// The shared frame is loaded in the active language, with English available offline.
+// Catalogs are split by language and area. Components read their current catalog through useStrings().
+// Keep user-facing text here, including dynamic messages and accessibility labels. Use only erasable TypeScript.
+// The Worker loads strings/api.ts separately so page strings and server messages stay in different bundles.
+// English is the shape and offline fallback. Other languages load only when selected.
+// The browser never needs the Worker's API catalog.
 import * as english from "./en/site.ts";
 import type { Locale, Localized } from "./locale.ts";
 
-type Catalog = { common: Localized<Pick<typeof english.common, "nav" | "shell" | "site" | "pageTitle" | "load" | "branches" | "chat">> };
+type Catalog = Localized<typeof english>;
 export type SiteStrings = Catalog & { locale: Locale };
 
 const loaders: Record<Exclude<Locale, "en">, () => Promise<Catalog>> = {

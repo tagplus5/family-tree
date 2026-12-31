@@ -1,6 +1,6 @@
 // Identity (Cloudflare Access JWT, verified here as defense in depth) and per-tree grants.
 // Why not ctx.access: Static Assets don't pass it through; see docs/agents/operations.md.
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
 const ROLE_RANK = { agent: 1, member: 1, editor: 2, owner: 3 };
 

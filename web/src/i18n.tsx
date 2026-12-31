@@ -1,7 +1,8 @@
-// Change the interface language without remounting pages or replacing form state.
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
+// The site and its display helpers change together without remounting pages or replacing form state.
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { browserLocale, isLocale, type Locale } from "../../strings/locale.ts";
 import { siteStrings, type SiteStrings } from "../../strings/index.ts";
+import { labels } from "./tree";
 import type { Account } from "./types";
 
 export type { SiteStrings };
@@ -33,6 +34,7 @@ async function saveLanguage(locale: Locale, account: Account | null) {
 type Failure = { locale: Locale; message: "loadFailed" | "saveFailed" };
 interface Language {
   strings: SiteStrings;
+  helpers: ReturnType<typeof labels>;
   busy: boolean;
   failure: Failure | null;
   dismiss: () => void;
@@ -45,11 +47,13 @@ export function useLanguage() {
   return language;
 }
 export const useStrings = () => useLanguage().strings;
+export const useLabels = () => useLanguage().helpers;
 
 export function LanguageProvider({ initial, account, unavailable, children }: {
   initial: SiteStrings; account: Account | null; unavailable?: Locale; children: ReactNode;
 }) {
   const [strings, setStrings] = useState(initial);
+  const helpers = useMemo(() => labels(strings), [strings]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(unavailable ? { locale: unavailable, message: "loadFailed" } : null);
   useLayoutEffect(() => { document.documentElement.lang = strings.locale; }, [strings]);
@@ -69,5 +73,5 @@ export function LanguageProvider({ initial, account, unavailable, children }: {
       setFailure({ locale, message: "saveFailed" });
     } finally { setBusy(false); }
   }
-  return <Context.Provider value={{ strings, busy, failure, choose, dismiss: () => setFailure(null) }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ strings, helpers, busy, failure, choose, dismiss: () => setFailure(null) }}>{children}</Context.Provider>;
 }

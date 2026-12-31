@@ -2,10 +2,10 @@
 import type { ReactNode } from "react";
 import { useData } from "./data";
 import { PersonLink, branchColor } from "./lib";
-import { FINDING_KINDS, STATUS_LABEL, whoText } from "./tree";
-import { S } from "../../strings/index.ts";
+import { useLabels, useStrings } from "./i18n";
 
 export function StatusBadge({ status, note }: { status?: string; note?: string }) {
+  const { STATUS_LABEL } = useLabels();
   if (!status) return null;
   return <span className={`badge st-${status}`} title={note || ""}>{STATUS_LABEL[status] || status}</span>;
 }
@@ -40,16 +40,22 @@ export function Linkify({ text }: { text?: string | null }) {
 /** "me", "🤖 researcher" or a name. */
 export function Who({ x }: { x?: string | null }) {
   const { D } = useData();
-  return <>{whoText(D.me ? D.me.principal : null, x)}</>;
+  const { whoText } = useLabels();
+  return <>{whoText(D.me?.principal, x)}</>;
 }
 export function useWho() {
   const { D } = useData();
-  return (x?: string | null) => whoText(D.me ? D.me.principal : null, x);
+  const { whoText } = useLabels();
+  return (x?: string | null) => whoText(D.me?.principal, x);
 }
 
 /** A research finding. `here` is the person whose page this is (their name isn't repeated). */
 export function Finding({ f, here, children }: { f: any; here?: string; children?: ReactNode }) {
   const { D } = useData();
+  const S = useStrings();
+  const { FINDING_KINDS } = useLabels();
+  const relations: Record<string, string> = S.research.agentRuns.relatives.relation;
+  const field = (f.kind === "new-person" && relations[f.field]) || S.common.fields[f.field] || S.common.eventTypes[f.field] || f.field;
   const res = f.resolution;
   const elsewhere = f.person !== here;
   return (
@@ -57,8 +63,8 @@ export function Finding({ f, here, children }: { f: any; here?: string; children
       <div className="f-head">
         <span className={`f-kind k-${f.kind}`}>{FINDING_KINDS[f.kind] || f.kind}</span>
         {res && elsewhere && <span className={`badge st-${res.status === "resolved" ? "verified" : "unverified"}`}>{res.status === "resolved" ? S.common.finding.resolved : S.common.finding.keptAsIs}</span>}
-        {f.field && <span className="chip">{f.field}</span>}
-        <span className={`conf-${f.confidence}`}>{S.common.finding.confidence(f.confidence)}</span>
+        {f.field && <span className="chip">{field}</span>}
+        <span className={`conf-${f.confidence}`}>{S.common.finding.confidence(S.common.confidence[f.confidence] || f.confidence)}</span>
         {f.person && D.people[f.person] && elsewhere ? <> · <PersonLink id={f.person} /></> : f.personName && !f.person ? <> · {f.personName}</> : null}
       </div>
       {f.claim && <div className="f-claim">{S.common.finding.treeSays(f.claim)}</div>}

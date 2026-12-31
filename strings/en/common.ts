@@ -1,7 +1,26 @@
 // User-facing text: common. See strings/index.ts for the conventions.
 // Op descriptions that mention people or sources are functions over "parts": the caller passes its own links in as
 // values and gets back an array of plain text and those values, in reading order.
-import { plural } from "../format.ts";
+import { count, plural } from "../format.ts";
+
+// Canonical GEDCOM and GEDCOM X event keys are also used in edit operations.
+const eventTypes: Record<string, string> = {
+  Adoption: "Adoption", AdultChristening: "Adult christening", Annulment: "Annulment", Arrival: "Arrival", Baptism: "Baptism",
+  BarMitzvah: "Bar mitzvah", BatMitzvah: "Bat mitzvah", Birth: "Birth", Blessing: "Blessing", Burial: "Burial", Caste: "Caste",
+  Census: "Census", Christening: "Christening", Circumcision: "Circumcision", Confirmation: "Confirmation",
+  Cremation: "Cremation", Death: "Death", Degree: "Degree", Departure: "Departure", Divorce: "Divorce",
+  DivorceFiling: "Divorce filing", Education: "Education", Emigrated: "Emigrated", Emigration: "Emigration",
+  Engagement: "Engagement", Ethnicity: "Ethnicity", Event: "Event", Excommunication: "Excommunication",
+  FirstCommunion: "First Communion", Funeral: "Funeral", GenderChange: "Gender change", Graduation: "Graduation",
+  Heimat: "Place of origin", Immigrated: "Immigrated", Immigration: "Immigration", Land: "Land", Marriage: "Marriage",
+  MarriageBanns: "Marriage banns", MarriageContract: "Marriage contract", MarriageLicense: "Marriage license",
+  MaritalStatus: "Marital status", Medical: "Medical history", Military: "Military", MilitaryService: "Military service",
+  Mission: "Mission", Moved: "Moved", Naturalization: "Naturalization", NaturalizationPetition: "Naturalization petition",
+  Nationality: "Nationality", NumberOfChildren: "Number of children", NumberOfMarriages: "Number of marriages",
+  Occupation: "Occupation", Ordination: "Ordination", Pardon: "Pardon", PhysicalDescription: "Physical description",
+  Probate: "Probate", Property: "Property", Religion: "Religion", Residence: "Residence", Retirement: "Retirement",
+  "Social Security": "Social Security", Stillbirth: "Stillbirth", Title: "Title", Will: "Will",
+};
 
 export const common = {
   // ---------------------------------------------------------------- the frame (web/src/Shell.tsx)
@@ -54,15 +73,32 @@ export const common = {
   // ---------------------------------------------------------------- vocabularies (web/src/tree.ts)
   status: { verified: "Verified", "partly-verified": "Partly verified", unverified: "Unverified", disputed: "Disputed" },
   findingKinds: { confirmed: "Confirmed", correction: "Correction", conflict: "Conflict", "new-fact": "New fact", "new-person": "New person", "data-error": "Data error" },
-  /** How event types read in sentences; types not listed show as they are. */
-  events: { Residence: "Lived in", Arrival: "Arrived", Departure: "Departed", Burial: "Buried", Military: "Military service", NaturalizationPetition: "Naturalization petition" },
+  priority: { high: "high", medium: "medium", low: "low" } as Record<string, string>,
+  confidence: { high: "high", medium: "medium", low: "low" } as Record<string, string>,
+  eventTypes,
+  /** Sentence forms for timelines and source references. */
+  events: { ...eventTypes, Residence: "Lived in", Arrival: "Arrived", Departure: "Departed", Burial: "Buried", Military: "Military service" } as Record<string, string>,
+  fields: {
+    sex: "sex", notes: "notes", research_status: "research status", status_note: "status note", given: "given name",
+    surname: "surname", suffix: "suffix", type: "type", subtype: "subtype", date: "date", place: "place",
+    place_ref: "place reference", note: "note", value: "value", age: "age", address: "address", title: "title",
+    author: "author", publication: "publication", url: "URL", repository: "repository", apid: "APID", text: "text",
+    caption: "caption", source: "source", transcript: "transcript", places: "places", name: "name", parent: "parent place",
+    lat: "latitude", lng: "longitude", names: "names", texts: "texts", add_texts: "add texts", remove_texts: "remove texts",
+    match: "match", husband: "husband", wife: "wife", M: "M", F: "F", U: "U", added: "added", updated: "updated",
+    removed: "removed", cited: "cited", "review removed": "review removed", "reviewed: verified": "reviewed: verified",
+    "reviewed: disputed": "reviewed: disputed", "reviewed: unverified": "reviewed: unverified", open: "open",
+    resolved: "resolved", dismissed: "dismissed", created: "created", deleted: "deleted", person: "person", family: "family",
+    status: "status", finding: "finding", config: "settings", story: "story", media: "media", media_map: "media links",
+    priority: "priority", task: "task", where: "where to look", outcome: "outcome",
+  } as Record<string, string>,
   facts: {
     name: (name: string) => `name ${name}`,
     thePerson: "the person",
     photo: (caption: string) => `photo: ${caption}`,
   },
   who: { none: "—", me: "me", agent: (name: string) => "🤖 " + name },
-  ago: { today: "today", yesterday: "yesterday", days: (n: number) => `${n} days ago` },
+  ago: { today: "today", yesterday: "yesterday", days: (n: number) => `${plural(n, "day", "days")} ago` },
   homeFallback: "the home person",
   years: { born: (year: number | string) => `b. ${year}`, living: "Living" },
   unknown: "Unknown",
@@ -153,7 +189,7 @@ export const common = {
     mediaDetach: <T,>(who: T) => ["detach a photo/document from ", who],
     mediaUpdate: <T,>(who: T, changes: string) => ["update photo details on ", who, `: ${changes}`],
     mediaSet: (field: string, value: string) => `${field} “${value}”`,
-    transcriptSet: (chars: number) => `transcript (${chars.toLocaleString("en-US")} characters)`,
+    transcriptSet: (chars: number) => `transcript (${count("en", chars, "character", "characters")})`,
     clearDetails: "clear details",
     mediaSetPrimary: <T,>(who: T) => ["make a photo the main photo of ", who],
     placeSave: (name: string, changes: string) => `save the place ${name}${changes ? `: ${changes}` : ""}`,

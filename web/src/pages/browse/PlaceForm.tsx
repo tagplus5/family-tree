@@ -4,22 +4,21 @@
 // (place.merge); members suggest it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
+import { useStrings } from "../../i18n";
 import { PLACE_TYPES, placeIndex, placeKeyFor, shortName, within } from "../../places";
 import { useBrowse, type Place } from "./shared";
 import { useLeaflet } from "./useLeaflet";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.places.form;
-const TYPES = S.places.place.types;
 
 interface Hit { name: string; lat: number; lng: number }
 interface AltName { name: string; from: string; to: string }
+type FormError = "searchFailed" | "pickPlace" | "nameRequired" | "pointBad" | "pointRequired" | "yearBad" | { message: string };
 
 /** Search OpenStreetMap's gazetteer (Nominatim) for a place name. Only what the member typed is sent. */
 async function geocode(q: string): Promise<Hit[]> {
   const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({ format: "jsonv2", limit: "6", q })}`;
   const r = await fetch(url, { headers: { Accept: "application/json" }, referrerPolicy: "no-referrer" });
-  if (!r.ok) throw new Error(T.searchFailed);
+  if (!r.ok) throw new Error();
   return (await r.json()).map((x: any) => ({ name: x.display_name, lat: +x.lat, lng: +x.lon }));
 }
 
@@ -38,11 +37,14 @@ export function splitPlaceText(text: string, places: Record<string, { name: stri
 }
 
 export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCancel }: { texts?: string[]; placeKey?: string; parent?: string; onDone?: () => void; onCancel: () => void }) {
+  const S = useStrings();
+  const T = S.places.form;
+  const TYPES = S.places.place.types;
   const { D, people } = useBrowse();
   const { editor, api } = useData();
   const places: Record<string, Place> = D.places || {};
   const current = placeKey ? places[placeKey] : null;
-  const built = placeIndex(D, people);
+  const built = placeIndex(D, people, S.locale);
   const guess = useMemo(() => (texts[0] && !current ? splitPlaceText(texts[0], places) : null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<"new" | "same" | "merge">("new");
   const [name, setName] = useState(current ? current.short || current.name : guess ? guess.name : "");
@@ -56,7 +58,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
   const [q, setQ] = useState(texts[0] || (current ? current.name : ""));
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<FormError | null>(null);
   const [other, setOther] = useState("");
   const [kept, setKept] = useState<string[]>(current ? current.texts || [] : []);
 
@@ -66,13 +68,13 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
     const words = new Set(texts.join(" ").toLowerCase().split(/[\s,]+/).filter((w) => w.length > 3));
     const score = (n: string) => n.toLowerCase().split(/[\s,]+/).filter((w) => words.has(w)).length;
     return Object.entries(places).filter(([k]) => !mine.has(k)).map(([k, v]) => ({ k, name: v.name, s: score(v.name) }))
-      .sort((a, b) => b.s - a.s || a.name.localeCompare(b.name));
-  }, [places, texts, mine]);
-  const byName = useMemo(() => [...options].sort((a, b) => a.name.localeCompare(b.name)), [options]);
+      .sort((a, b) => b.s - a.s || a.name.localeCompare(b.name, S.locale));
+  }, [places, texts, mine, S.locale]);
+  const byName = useMemo(() => [...options].sort((a, b) => a.name.localeCompare(b.name, S.locale)), [options, S.locale]);
 
   // the small map: shows the point, and a click (or dragging the pin) moves it
   const box = useRef<HTMLDivElement>(null);
-  const { M } = useLeaflet(box, { scrollWheelZoom: false });
+  const { M, status } = useLeaflet(box, { scrollWheelZoom: false });
   const pin = useRef<any>(null);
   const point = Number.isFinite(parseFloat(lat)) && Number.isFinite(parseFloat(lng)) ? [parseFloat(lat), parseFloat(lng)] as [number, number] : null;
   const fallback = parent && places[parent] ? places[parent] : null;
@@ -87,7 +89,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
     if (!M) return;
     if (!point) { pin.current?.remove(); pin.current = null; return; }
     if (!pin.current) {
-      pin.current = M.L.marker(point, { draggable: true, keyboard: true, title: T.pin }).addTo(M.map);
+      pin.current = M.L.marker(point, { draggable: true, keyboard: true, title: T.pin, alt: T.pin }).addTo(M.map);
       pin.current.on("dragend", () => { const p = pin.current.getLatLng(); setLat(p.lat.toFixed(6)); setLng(p.lng.toFixed(6)); });
       M.map.setView(point, 14, { animate: false });
     } else {
@@ -95,14 +97,18 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
       if (!M.map.getBounds().contains(point)) M.map.panTo(point);
     }
   }, [M, point?.[0], point?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const icon = pin.current?.getElement();
+    if (icon) icon.title = icon.alt = T.pin;
+  }, [T.pin]);
 
   async function search() {
-    setErr(""); setBusy(true);
+    setErr(null); setBusy(true);
     try {
       const h = await geocode(q.trim());
       setHits(h);
       if (h.length === 1) pick(h[0]);
-    } catch (e: any) { setErr(e.message || T.searchFailed); }
+    } catch { setErr("searchFailed"); }
     finally { setBusy(false); }
   }
   const pick = (h: Hit) => {
@@ -117,7 +123,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
       if (editor) await api("POST", "edit", { reason, ops });
       else { await api("POST", "proposals", { kind: "edit", payload: { reason, ops }, rationale: reason }); alert(T.suggested); }
       return true;
-    } catch (e: any) { setErr(e.message); setBusy(false); return false; }
+    } catch (e: any) { setErr({ message: e.message }); setBusy(false); return false; }
   }
   const done = (hash?: string) => {
     if (onDone) return onDone();
@@ -127,26 +133,26 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
 
   async function save(ev: React.FormEvent) {
     ev.preventDefault();
-    setErr("");
+    setErr(null);
     if (mode === "same") {
-      if (!other) return setErr(T.pickPlace);
-      if (await send([{ op: "place.save", key: other, add_texts: texts }], T.reasonSame(texts.join("; "), places[other].name))) done();
+      if (!other) return setErr("pickPlace");
+      if (await send([{ op: "place.save", key: other, add_texts: texts }], provenance.places.reasonSame(texts.join("; "), places[other].name))) done();
       return;
     }
     if (mode === "merge") {
-      if (!other) return setErr(T.pickPlace);
+      if (!other) return setErr("pickPlace");
       if (!confirm(T.mergeConfirm(current!.name, places[other].name))) return;
-      if (await send([{ op: "place.merge", keep: other, drop: placeKey }], T.reasonMerge(current!.name, places[other].name))) done(`#/place/${other}`);
+      if (await send([{ op: "place.merge", keep: other, drop: placeKey }], provenance.places.reasonMerge(current!.name, places[other].name))) done(`#/place/${other}`);
       return;
     }
-    if (!name.trim()) return setErr(T.nameRequired);
-    if ((lat.trim() || lng.trim()) && !point) return setErr(T.pointBad);
-    if (!point && !parent) return setErr(T.pointRequired);
+    if (!name.trim()) return setErr("nameRequired");
+    if ((lat.trim() || lng.trim()) && !point) return setErr("pointBad");
+    if (!point && !parent) return setErr("pointRequired");
     const alt: any[] = [];
     for (const n of names) {
       if (!n.name.trim()) continue;
       const from = n.from.trim() ? Number(n.from) : undefined, to = n.to.trim() ? Number(n.to) : undefined;
-      if ((from != null && !Number.isInteger(from)) || (to != null && !Number.isInteger(to))) return setErr(T.yearBad);
+      if ((from != null && !Number.isInteger(from)) || (to != null && !Number.isInteger(to))) return setErr("yearBad");
       alt.push({ name: n.name.trim(), ...(from != null ? { from } : {}), ...(to != null ? { to } : {}) });
     }
     const enclosingName = parent && places[parent] ? places[parent].name : "";
@@ -154,12 +160,12 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
     const key = placeKey || placeKeyFor(enclosingName ? `${name}, ${places[parent].short || enclosingName}` : name, places);
     const op: any = { op: "place.save", key, name: name.trim(), type: type || null, parent: parent || null, lat: point ? point[0] : null, lng: point ? point[1] : null, names: alt, note: note.trim() || null };
     if (current) op.texts = kept; else if (texts.length) op.texts = texts;
-    if (await send([op], current ? T.reasonEdit(full) : T.reasonNew(full))) done(!current && !texts.length ? `#/place/${key}` : undefined);
+    if (await send([op], current ? provenance.places.reasonEdit(full) : provenance.places.reasonNew(full))) done(!current && !texts.length ? `#/place/${key}` : undefined);
   }
 
   async function remove() {
     if (!placeKey || !confirm(T.removeConfirm(current!.name))) return;
-    if (await send([{ op: "place.delete", key: placeKey }], T.reasonRemove(current!.name))) done("#/places");
+    if (await send([{ op: "place.delete", key: placeKey }], provenance.places.reasonRemove(current!.name))) done("#/places");
   }
 
   const modes: ["new" | "same" | "merge", string][] = current ? [["new", T.modeEdit], ["merge", T.modeMerge]] : texts.length ? [["new", T.modeNew], ["same", T.modeSame]] : [];
@@ -201,7 +207,9 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
         </div>
         {hits && (hits.length ? <ul className="geo-hits">{hits.map((h, i) => <li key={i}><button type="button" className="linklike" onClick={() => pick(h)}>{h.name}</button></li>)}</ul>
           : <p className="small muted">{T.noHits(shortName(q))}</p>)}
-        <div className="place-pick" ref={box} aria-label={T.mapLabel} />
+        <div className="place-pick" ref={box} aria-label={T.mapLabel}>
+          {status === "error" && <div className="empty small">{S.browse.map.failed}</div>}
+        </div>
         <p className="small muted" style={{ marginTop: 4 }}>{fallback && !point ? T.borrowHelp(fallback.short || fallback.name) : T.mapHelp}</p>
         <div className="btn-row">
           <label className="field small">{T.lat}<input inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} style={{ width: 120 }} /></label>
@@ -227,7 +235,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
           </div>
         )}
       </>}
-      {err && <p className="small sev-error" role="alert">{err}</p>}
+      {err && <p className="small sev-error" role="alert">{typeof err === "string" ? T[err] : err.message}</p>}
       <div className="btn-row">
         <button className="btn primary" disabled={busy}>{editor ? (mode === "merge" ? T.merge : T.save) : T.suggest}</button>
         <button type="button" className="btn" onClick={onCancel}>{T.cancel}</button>

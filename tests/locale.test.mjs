@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeEnv, client, migrate } from "./helpers/fake-env.mjs";
 import worker from "../worker/index.js";
+import { withMessages } from "../worker/messages.js";
+import { applyOps } from "../worker/ops.js";
+import { api } from "../strings/api.ts";
 
 const owner = "owner@example.test", reader = "reader@example.test", agent = "service:example";
 
@@ -74,6 +77,44 @@ test("the language endpoint accepts only a human viewer's own explicit choice", 
   assert.equal((await save("nobody@example.test", { locale: "es" })).status, 403);
   assert.equal((await me(reader)).uiLocale, null);
   assert.equal((await me(owner)).uiLocale, null);
+});
+
+test("concurrent site requests isolate their API messages and leave other clients in English", async () => {
+  const { env, me } = setup();
+  const request = async (path, locale, method = "GET") => {
+    const headers = { "X-Dev-Principal": owner, ...(locale && { "X-UI-Locale": locale }) };
+    const response = await worker.fetch(new Request("https://tree.example.test/api/" + path,
+      { headers, method, body: method === "PUT" ? '{"locale":"auto"}' : undefined }), env, { waitUntil() {} });
+    assert.match(response.headers.get("Cache-Control"), /no-store/);
+    return response.json();
+  };
+  const cases = [["ru", api.ru], ["uk", api.uk], ["es", api.es], ["en", api.en],
+    ["es-MX", api.en], ["constructor", api.en], [null, api.en]];
+  await Promise.all(cases.map(async ([locale, expected]) => {
+    const [save, sites, denied] = await Promise.all([
+      request("me/locale", locale, "PUT"), request("research-sites", locale), request("tree?tree=unknown", locale),
+    ]);
+    assert.equal(save.error, expected.auth.invalidLocale);
+    assert.equal(sites.key_help, expected.secrets.keyHelp);
+    assert.equal(denied.error, expected.auth.noTreeAccess);
+  }));
+  assert.equal((await me(owner)).uiLocale, null);
+});
+
+test("edit validation follows the request but persisted facts and citation titles stay language-independent", () => {
+  const ops = [{ op: "person.create", id: "I1", names: [{ given: "Sam" }],
+    events: [{ type: "Occupation", value: "Baker", citations: [{ personal: true }] }] }];
+  const opts = { actor: owner, now: "2020-04-04T00:00:00Z" };
+  const expected = applyOps({}, ops, opts);
+  for (const [locale, messages] of Object.entries(api)) {
+    const req = new Request("https://tree.example.test/api/edit", { headers: { "X-UI-Locale": locale } });
+    withMessages(req, () => {
+      assert.throws(() => applyOps({}, [{ op: "person.update", id: "I2" }]), {
+        message: messages.ops.atOp(1, messages.ops.noPerson("I2")),
+      });
+      assert.deepEqual(applyOps({}, ops, opts), expected);
+    });
+  }
 });
 
 test("browser choices respect preference order, script and region, invalid tags and English fallback", async () => {

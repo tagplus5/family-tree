@@ -2,10 +2,7 @@
 // SITE_CREDENTIALS_KEY (32 random bytes, base64), set on both the site Worker (which encrypts on save) and the agents
 // Worker (which decrypts at fetch time). Each value is bound to what it belongs to (the AAD), so a ciphertext copied
 // onto another row doesn't decrypt. Plain WebCrypto: runs in Workers and in Node's tests alike.
-import { S } from "../strings/index.ts";
-
-/** The Worker names in the tracked wrangler configs, for the setup message. */
-export const KEY_HELP = S.api.secrets.keyHelp;
+import { S } from "./messages.js";
 
 export class KeyMissingError extends Error {
   constructor(msg = S.api.secrets.keyMissing) { super(msg); }

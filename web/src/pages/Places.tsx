@@ -8,17 +8,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useData } from "../data";
+import { useLabels, useStrings } from "../i18n";
 import { PersonLink, norm, useTitle } from "../lib";
-import { eventLabel, mediaUrl } from "../tree";
+import { mediaUrl } from "../tree";
 import { attachmentImageUrl, documentType, documentUrl } from "../documents";
 import { atDepth, enclosing, isPhoto, placeIndex, rollup, within, yearOf, type Visit } from "../places";
 import { useBrowse, type Place } from "./browse/shared";
 import { PlaceForm } from "./browse/PlaceForm";
 import { PlaceSelect } from "./browse/PlaceSelect";
 import { cssVar, el, useLeaflet } from "./browse/useLeaflet";
-import { S } from "../../../strings/index.ts";
-
-const T = S.places.map;
 
 /** How far up the hierarchy markers are grouped at a zoom: countries when the world is in view, then regions. */
 const groupDepth = (zoom: number) => (zoom <= 3 ? 0 : zoom <= 6 ? 1 : Infinity);
@@ -26,6 +24,8 @@ const groupDepth = (zoom: number) => (zoom <= 3 ? 0 : zoom <= 6 ? 1 : Infinity);
 const mediaYear = (m: any) => { const y = String(m.date || "").match(/\b(1[0-9]{3}|20[0-9]{2})\b/); return y ? +y[1] : null; };
 
 export function Places() {
+  const S = useStrings();
+  const T = S.places.map;
   useTitle(T.title);
   const { D, people } = useBrowse();
   const { live, tree } = useData();
@@ -44,7 +44,7 @@ export function Places() {
   const [journeys, setJourneys] = useState(false);
   const [grouped, setGrouped] = useState(true);
   const [zoom, setZoom] = useState(3);
-  const built = placeIndex(D, people);
+  const built = placeIndex(D, people, S.locale);
   const { index, unplaced } = built;
   const places: Record<string, Place> = D.places || {};
   const all = useMemo(() => Object.values(index), [index]);
@@ -70,8 +70,8 @@ export function Places() {
       .filter((x) => (x.visits.length || x.artifacts.length) && (!inside || inside.has(x.pl.key))
       // a search finds a place by its full name (so "Hungary" finds every place in it), its texts and its other names
       && (!words || norm([x.pl.name, ...x.pl.texts, ...(places[x.pl.key]?.names || []).map((n) => n.name)].join(" ")).includes(words)))
-      .sort((a, b) => b.people.length - a.people.length || b.artifacts.length - a.artifacts.length || a.pl.name.localeCompare(b.pl.name));
-  }, [shownAll, q, inside]); // eslint-disable-line react-hooks/exhaustive-deps
+      .sort((a, b) => b.people.length - a.people.length || b.artifacts.length - a.artifacts.length || a.pl.name.localeCompare(b.pl.name, S.locale));
+  }, [shownAll, q, inside, S.locale]); // eslint-disable-line react-hooks/exhaustive-deps
   // the same, rolled up the hierarchy: what passes the filters in each place and the places inside it
   const totals = useMemo(() => {
     const t: Record<string, { people: Set<string>; events: number; docs: Set<string> }> = {};
@@ -89,8 +89,8 @@ export function Places() {
     const by = new Map<string, typeof shown>();
     for (const x of shown) { const r = enclosing(D, x.pl.key)[0] || x.pl.key; by.set(r, [...(by.get(r) || []), x]); }
     return [...by.entries()].map(([root, items]) => ({ root, items }))
-      .sort((a, b) => (totals[b.root]?.people.size || 0) - (totals[a.root]?.people.size || 0) || (places[a.root]?.name || "").localeCompare(places[b.root]?.name || ""));
-  }, [shown, totals]); // eslint-disable-line react-hooks/exhaustive-deps
+      .sort((a, b) => (totals[b.root]?.people.size || 0) - (totals[a.root]?.people.size || 0) || (places[a.root]?.name || "").localeCompare(places[b.root]?.name || "", S.locale));
+  }, [shown, totals, S.locale]); // eslint-disable-line react-hooks/exhaustive-deps
   // the chosen place, with what passes the filters in it and inside it
   const current = useMemo(() => {
     if (!sel || !places[sel]) return null;
@@ -185,7 +185,7 @@ export function Places() {
       if (sel && places[sel]) M.map.setView([places[sel].lat, places[sel].lng], 11);
       else M.map.fitBounds(shown.map((x) => [x.pl.lat, x.pl.lng]), { padding: [30, 30], maxZoom: 7 });
     }
-  }, [M, groups, sel, journeys]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [M, groups, sel, journeys, T]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a newly chosen place comes into view (without zooming out of a closer look)
   useEffect(() => {
@@ -276,8 +276,11 @@ export function Places() {
 
 /** One place in the side panel: where it is, what happened there and inside it, who, and the photos and documents. */
 function PlacePanel({ x, filtered, onBack, onPick, tree, preview }: { x: { key: string } & ReturnType<typeof rollup>; filtered: boolean; onBack: () => void; onPick: (k: string) => void; tree: string | null; preview?: string | null }) {
+  const S = useStrings();
+  const T = S.places.map;
+  const { eventLabel } = useLabels();
   const { D, people } = useBrowse();
-  const built = placeIndex(D, people);
+  const built = placeIndex(D, people, S.locale);
   const places: Record<string, Place> = D.places || {};
   const pl = places[x.key];
   const events = x.visits.filter((v) => !v.again);
@@ -306,7 +309,7 @@ function PlacePanel({ x, filtered, onBack, onPick, tree, preview }: { x: { key: 
         <li key={a.m.file}><a href={documentUrl(a.m.file, tree, preview)} target="_blank" rel="noopener">{a.m.caption || a.m.file.split("/").pop()}</a> <span className="small muted">· <PersonLink id={a.pid} /></span> {at(a.at)}</li>))}</ul></>}
       {events.length > 0 && <><h4>{T.happened}</h4>
         <ol className="plain visits">{events.slice(0, 80).map((v, i) => (
-          <li key={i}><span className="small muted v-date">{v.e.dateDisplay || T.undated}</span> <PersonLink id={v.p.id} /> <span className="small">{eventLabel(v.e).toLowerCase()}{v.spouse ? <> {T.with} <PersonLink id={v.spouse} /></> : null}</span> {at(v.at)}</li>
+          <li key={i}><span className="small muted v-date">{v.e.dateDisplay || T.undated}</span> <PersonLink id={v.p.id} /> <span className="small">{eventLabel(v.e).toLocaleLowerCase(S.locale)}{v.spouse ? <> {T.with} <PersonLink id={v.spouse} /></> : null}</span> {at(v.at)}</li>
         ))}</ol>
         {events.length > 80 && <p className="small muted">{T.more(events.length - 80)}</p>}</>}
     </div>
@@ -315,8 +318,10 @@ function PlacePanel({ x, filtered, onBack, onPick, tree, preview }: { x: { key: 
 
 /** The places as a hierarchy: each with what happened in it and inside it, opened a level at a time. */
 function PlaceTree({ onPick, live, totals, root }: { onPick: (k: string) => void; live: boolean; totals: Record<string, { people: Set<string>; events: number; docs: Set<string> }>; root: string }) {
+  const S = useStrings();
+  const T = S.places.map;
   const { D, people } = useBrowse();
-  const built = placeIndex(D, people);
+  const built = placeIndex(D, people, S.locale);
   const places: Record<string, Place> = D.places || {};
   const tops = root ? [root] : built.roots;
   const [open, setOpen] = useState<Set<string>>(() => new Set(tops.length === 1 ? tops : []));
@@ -348,8 +353,9 @@ function PlaceTree({ onPick, live, totals, root }: { onPick: (k: string) => void
 
 /** Place texts in the tree that aren't on the map, with a form to put one on it. */
 function Unplaced({ fix, setFix, live }: { fix: string; setFix: (t: string | null) => void; live: boolean }) {
+  const S = useStrings(), T = S.places.map;
   const { D, people } = useBrowse();
-  const { unplaced } = placeIndex(D, people);
+  const { unplaced } = placeIndex(D, people, S.locale);
   const [q, setQ] = useState("");
   const list = unplaced.filter((u) => !q || norm(u.text).includes(norm(q)));
   if (!unplaced.length) return <p className="small muted" style={{ padding: "0 16px" }}>{T.allPlaced}</p>;

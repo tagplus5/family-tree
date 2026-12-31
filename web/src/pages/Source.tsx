@@ -3,22 +3,23 @@
 // once nothing cites it.
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { S } from "../../../strings/index.ts";
+import { useLabels, useStrings } from "../i18n";
+import { formatDate } from "../../../strings/format.ts";
 import { documentType } from "../documents";
 import { useData } from "../data";
-import { PersonLink, useTitle, years } from "../lib";
-import { INFORMATION, EVIDENCE, pickedSource, SOURCE_KINDS, SOURCE_TYPES, SourceList } from "../ops";
-import { apidLink, citeCount, mediaUrl, sourceUses, type SourceUse } from "../tree";
+import { PersonLink, useTitle } from "../lib";
+import { pickedSource, SourceList } from "../ops";
+import { apidLink, citeCount, mediaUrl, type SourceUse } from "../tree";
 import { Linkify } from "../ui";
 import { DocumentLinks } from "./person/Attachments";
 import { SourceForm, useSourceChange } from "./sourceEdit";
 
-const T = S.admin.sources.page;
 const go = (hash: string) => { location.hash = hash; location.reload(); };
 
 function CitationDetail({ c }: { c: any }) {
-  const C = T.citation;
-  const meta = [c.source_type && SOURCE_TYPES[c.source_type], c.information && C.information(INFORMATION[c.information]?.split(":")[0]), c.evidence && C.evidence(EVIDENCE[c.evidence]?.split(":")[0]), c.quality != null && C.quality(c.quality), c.accessed && C.viewed(c.accessed)].filter(Boolean);
+  const S = useStrings(), C = S.admin.sources.page.citation;
+  const { SOURCE_TYPES, INFORMATION, EVIDENCE } = useLabels();
+  const meta = [c.source_type && (SOURCE_TYPES[c.source_type] || c.source_type), c.information && C.information(INFORMATION[c.information]?.split(":")[0] || c.information), c.evidence && C.evidence(EVIDENCE[c.evidence]?.split(":")[0] || c.evidence), c.quality != null && C.quality(c.quality), c.accessed && C.viewed(formatDate(S.locale, c.accessed))].filter(Boolean);
   return (
     <span className="small">
       {c.page && <> · {c.page}</>}
@@ -31,24 +32,28 @@ function CitationDetail({ c }: { c: any }) {
 }
 
 function FactLink({ u }: { u: SourceUse }) {
+  const T = useStrings().admin.sources.page;
   const to = u.fid && !u.family ? `/person/${u.person}?fact=${encodeURIComponent(u.fid)}` : `/person/${u.person}`;
   return <Link to={to}>{u.family ? T.citation.family(u.fact) : u.fact}</Link>;
 }
 
 export function Source() {
+  const S = useStrings(), T = S.admin.sources.page;
+  const { sourceUses, SOURCE_KINDS, years } = useLabels();
   const M = T.meta, X = T.tools, G = T.merge;
   const { id = "" } = useParams();
   const { D, live, editor, tree } = useData();
   const s = (D.sources as any)[id];
   useTitle(s ? s.title || id : T.title);
-  const uses = useMemo(() => sourceUses(D)[id] || [], [D, id]);
+  const uses = useMemo(() => sourceUses(D)[id] || [], [D, id, sourceUses]);
   const change = useSourceChange();
   const [mode, setMode] = useState<"" | "edit" | "merge">("");
   const byPerson = useMemo(() => {
     const m = new Map<string, SourceUse[]>();
     for (const u of uses) if (!u.file) m.set(u.person, [...(m.get(u.person) || []), u]);
-    return [...m.entries()].sort((a, b) => (D.people[a[0]]?.name || "").localeCompare(D.people[b[0]]?.name || ""));
-  }, [uses, D]);
+    const { compare } = new Intl.Collator(S.locale);
+    return [...m.entries()].sort((a, b) => compare(D.people[a[0]]?.name || "", D.people[b[0]]?.name || ""));
+  }, [uses, D, S.locale]);
   const photos = uses.filter((u) => u.file && !documentType(u.file));
   const attachments = uses.filter((u) => documentType(u.file));
   if (!s) return (
@@ -82,7 +87,7 @@ export function Source() {
           <div className="photo-grid">{photos.map((u) => (
             <figure className="photo" key={u.file}>
               {/\.pdf$/i.test(u.file!) ? <div className="doc">{T.pdf}</div> : <img referrerPolicy="no-referrer" loading="lazy" src={mediaUrl(u.file!, tree, D.previewView)} alt={u.fact} />}
-              <figcaption>{u.fact.replace(/^photo: /, "")}<br /><span className="small"><PersonLink id={u.person} /></span></figcaption>
+              <figcaption>{u.caption || u.fact}<br /><span className="small"><PersonLink id={u.person} /></span></figcaption>
             </figure>
           ))}</div>
         </section>
