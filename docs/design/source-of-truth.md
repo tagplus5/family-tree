@@ -58,7 +58,7 @@ Entities stay JSON-per-row (the tree is small, a few hundred people), with a ver
 
 ```
 people / families / sources / media / stories / findings / todos (id, data JSON, version, updated_at, updated_by)
-meta            (key, value)                      -- site config, data_version (bumped on every write)
+meta            (key, value)                      -- site config, data_version (bumped on tree writes)
 members         (principal PK, display_name, person_id, is_owner, invited_by, created_at)
 trees           (id, name, root_person, branches JSON, include JSON, exclude JSON)
 views           (id, name, filter JSON)
@@ -90,7 +90,9 @@ POST  /api/facts/:entity/:fid/review {status, note, sources}          editor+
 POST  /api/comments                                                   member+
 ```
 
-Each write is a single D1 `batch()`. It updates the row `WHERE version = base_version` (a conflict returns 409 with the current row), inserts a `changes` row, and bumps `meta.data_version`. `ops` is a small JSON-patch-like list (`set`, `add-event`, `remove-event`, `link-parent`, `unlink`, `merge-people`, …) so the same format serves direct edits, suggestions and reverts.
+Each tree edit is a single D1 `batch()`. It updates the row `WHERE version = base_version` (a conflict returns 409 with the current row), inserts a `changes` row, and bumps `meta.data_version`. `ops` is a small JSON-patch-like list (`set`, `add-event`, `remove-event`, `link-parent`, `unlink`, `merge-people`, …) so the same format serves direct edits, suggestions and reverts.
+
+An interface language change writes the viewer's `members.ui_locale` and an audit entry in one batch. The tree version stays unchanged so the other viewers' bundles and the search index remain valid.
 
 Structural operations need care and get their own UI: **merge two people**, **attach/detach parents**, **split a person**. Each is one operation with one undo.
 

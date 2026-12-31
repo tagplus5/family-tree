@@ -85,7 +85,7 @@ export function Access() {
     try { await api("PUT", "admin/grants", { principal, tree_id, role, view_id: view || null }); }
     catch (e) { say((e as Error).message); }
   }
-  function preview(id: string) { store.set("previewView", id, sessionStorage); location.hash = "#/"; location.reload(); }
+  function preview(id: string) { store.set("previewView", id, "sessionStorage"); location.hash = "#/"; location.reload(); }
   function editView(v: any) {
     setVf({ id: v.id, name: v.name, living: v.filter.living || "full", branches: (v.filter.branches || []).join(", "), max_generations: String(v.filter.max_generations || ""),
       exclude: (v.filter.exclude_people || []).join(", "), research: v.filter.research !== false, notes: v.filter.notes !== false, media: v.filter.media !== false, sources: v.filter.sources !== false });

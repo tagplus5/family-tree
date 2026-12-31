@@ -1,0 +1,99 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeEnv, client, migrate } from "./helpers/fake-env.mjs";
+import worker from "../worker/index.js";
+
+const owner = "owner@example.test", reader = "reader@example.test", agent = "service:example";
+
+function setup() {
+  const env = makeEnv();
+  migrate(env.DB, process.cwd());
+  env.DB.exec(`
+    INSERT INTO trees (id,name,definition) VALUES ('one','First','{}'), ('two','Second','{}');
+    INSERT INTO members (principal,display_name,person_id,is_owner,created_at)
+      VALUES ('owner@example.test','Example','I5',1,'2024-01-01');
+    INSERT INTO grants (principal,tree_id,role) VALUES
+      ('reader@example.test','one','member'), ('reader@example.test','two','editor'),
+      ('service:example','one','agent');`);
+  const call = client(worker, env);
+  const me = async (as) => (await call("GET", "/api/me", { as })).data;
+  const save = (as, body) => call("PUT", "/api/me/locale", { as, body });
+  return { env, call, me, save };
+}
+
+test("a viewer with grants but no member row can pin a language across trees", async () => {
+  const { env, me, save, call } = setup();
+  const before = await me(reader);
+  assert.equal(before.uiLocale, null);
+  assert.equal(before.trees.length, 2);
+  assert.deepEqual(await save(reader, { locale: "uk" }), { status: 200, data: { uiLocale: "uk" } });
+  assert.deepEqual(await me(reader), { ...before, uiLocale: "uk" });
+  assert.equal((await me(owner)).uiLocale, null);
+  const secondSession = client(worker, env);
+  assert.equal((await secondSession("GET", "/api/me", { as: reader })).data.uiLocale, "uk");
+  assert.equal((await save(reader, { locale: "uk" })).status, 200);
+  const rows = (await env.DB.prepare("SELECT * FROM changes WHERE op = 'set-locale'").all()).results;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].actor, reader);
+  assert.equal(rows[0].after, null);
+  const admin = await call("GET", "/api/admin");
+  assert.ok(admin.data.members.every((m) => !("ui_locale" in m)));
+});
+
+test("saving a language does not invalidate tree bundles or search indexes", async () => {
+  const { env, me, save } = setup();
+  const version = () => env.DB.prepare("SELECT value FROM meta WHERE key = 'data_version'").first("value");
+  // The first client call completes the test database's optional GEDCOM X upgrade.
+  assert.equal((await me(reader)).uiLocale, null);
+  const before = await version();
+  assert.ok(before);
+  assert.equal((await save(reader, { locale: "es" })).status, 200);
+  assert.equal((await me(reader)).uiLocale, "es");
+  assert.equal(await version(), before);
+});
+
+test("choosing any supported language preserves the owner and linked person", async () => {
+  const { me, save } = setup();
+  const before = await me(owner);
+  assert.equal(before.isOwner, true);
+  assert.equal(before.personId, "I5");
+  for (const locale of ["en", "ru", "uk", "es"]) {
+    assert.equal((await save(owner, { locale })).status, 200);
+    assert.deepEqual(await me(owner), { ...before, uiLocale: locale });
+  }
+});
+
+test("the language endpoint accepts only a human viewer's own explicit choice", async () => {
+  const { me, save } = setup();
+  for (const locale of ["ua", "ru-RU", "auto", "", null, ["es"], 1, "constructor"]) {
+    assert.equal((await save(reader, { locale })).status, 400);
+  }
+  assert.equal((await save(reader, {})).status, 400);
+  assert.equal((await save(reader, { locale: "es", principal: owner })).status, 400);
+  assert.equal((await save(agent, { locale: "ru" })).status, 403);
+  assert.equal((await save("nobody@example.test", { locale: "es" })).status, 403);
+  assert.equal((await me(reader)).uiLocale, null);
+  assert.equal((await me(owner)).uiLocale, null);
+});
+
+test("browser choices respect preference order, script and region, invalid tags and English fallback", async () => {
+  const { browserLocale } = await import("../strings/locale.ts");
+  for (const [tags, fallback, expected] of [
+    [["fr-FR", "uk-UA", "ru-RU"], "fr", "uk"], [["fr-FR", "en-GB", "es"], "fr", "en"],
+    [["uk-Cyrl-UA"], "en", "uk"], [["es-419"], "en", "es"], [["es-MX"], "en", "es"],
+    [["bad_tag", "RU-ru"], "en", "ru"], [["zh", "ja"], "zh", "en"], [[], "uk-UA", "uk"],
+    [[], "", "en"], [["ua-UA"], "ua", "en"],
+  ]) assert.equal(browserLocale(tags, fallback), expected);
+});
+
+test("counts follow the language and date-only values keep their calendar day", async () => {
+  const { form, count, formatDate } = await import("../strings/format.ts");
+  for (const lang of ["ru", "uk"]) {
+    assert.deepEqual([0, 1, 2, 5, 11, 12, 14, 21, 22, 25, 111].map((n) => form(lang, n, "a", "b", "c")),
+      ["c", "a", "b", "c", "c", "c", "c", "a", "b", "c", "c"]);
+  }
+  assert.equal(count("es", 2, "dato", "datos"), "2 datos");
+  assert.match(formatDate("es", "2024-05-01"), /1.*may.*2024/);
+  assert.match(formatDate("ru", "2024-05-01T00:01:00Z", true), /00:01/);
+  assert.equal(formatDate("es", "before 1900"), "before 1900");
+});

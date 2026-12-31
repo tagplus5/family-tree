@@ -13,9 +13,16 @@ export const common = {
     mainNav: "Main",
     search: { placeholder: "Search…", label: "Search people and records", noMatches: "No names match", all: (q: string) => `Search all records for “${q}” →`, sounds: "sounds like", close: "spelled close to" },
     theme: "Toggle dark mode",
+    language: {
+      label: "Choose language",
+      saveFailed: "We couldn’t save your language choice. It may change when you reload the page.",
+      retry: "Try again",
+      close: "Close",
+      loadFailed: "Couldn’t load the selected language. Save your changes, then reload the page to try again.",
+    },
     treeSwitch: "Family tree",
     preview: { before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
-    footer: { meta: (people: number, built: string) => `${people} people · data built ${built}`, about: "How this site works" },
+    footer: { meta: (people: number, built: string) => `${plural(people, "person", "people")} · data built ${built}`, about: "How this site works" },
   },
   /** Defaults for the tree's own config (research.json → site), which replaces them. */
   site: { title: "Family History", familyName: "Our Family", eyebrow: "A family history, in progress", lede: "" },

@@ -62,6 +62,7 @@ export async function resolveAccess(env, ident) {
     principal, kind, isOwner,
     displayName: (member && member.display_name) || ident.email || principal,
     personId: (member && member.person_id) || null,
+    uiLocale: member?.ui_locale ?? null,
     grants: grants.map((g) => ({ ...g, role: kind === "agent" ? "agent" : g.role, tree_name: treeById[g.tree_id].name })),
     treeById,
   };

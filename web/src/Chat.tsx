@@ -6,15 +6,12 @@ import { Link, useLocation } from "react-router";
 import { ApiError, store, useData } from "./data";
 import { Diff, OpText } from "./ops";
 import type { Tree } from "./types";
-import { S } from "../../strings/index.ts";
+import { useStrings } from "./i18n";
 
 const POLL_MS = 1000;
-const T = S.common.chat;
-const TOOL: Record<string, string> = T.tools;
-const HEAD: Record<string, string> = T.heads;
 
 interface Change { id: number; status: string; summary: string; reason: string; sources?: { title?: string; url?: string }[]; ops: any[]; error?: string }
-interface Msg { role: "user" | "assistant" | "notice"; text?: string; parts?: any[] }
+interface Msg { role: "user" | "assistant" | "notice"; text?: string; notice?: "noReply" | "unreachable"; parts?: any[] }
 interface State { messages: Msg[]; changes: Change[]; busy: boolean }
 const EMPTY: State = { messages: [], changes: [], busy: false };
 
@@ -62,12 +59,14 @@ export function Chat() {
 }
 
 function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>["api"]; tree: string | null }) {
+  const T = useStrings().common.chat;
+  const TOOL: Record<string, string> = T.tools, HEAD: Record<string, string> = T.heads;
   const key = `chat:${tree || ""}`;
   const loc = useLocation();
-  const [open, setOpen] = useState(() => !!store.get("chat:open", sessionStorage));
+  const [open, setOpen] = useState(() => !!store.get("chat:open", "sessionStorage"));
   const [state, setState] = useState<State>(EMPTY);
   const [previews, setPreviews] = useState<Record<number, ReactNode>>({});
-  const [draft, setDraft] = useState(() => store.get(`${key}:draft`, sessionStorage) || "");
+  const [draft, setDraft] = useState(() => store.get(`${key}:draft`, "sessionStorage") || "");
   const [deciding, setDeciding] = useState<number | null>(null);
   const chatId = useRef<string | null>(store.get(key));
   const stateRef = useRef(state); stateRef.current = state;
@@ -91,18 +90,18 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       const cur = stateRef.current;
       // never let a reply that went missing wipe what the editor just sent
       const lost = !r.busy && cur.messages.length > r.messages.length && !r.messages.some((m) => m.role !== "user");
-      next = { messages: lost ? [...cur.messages.filter((m) => m.role === "user"), { role: "notice", text: T.noReply }] : r.messages, changes: r.changes, busy: r.busy };
+      next = { messages: lost ? [...cur.messages.filter((m) => m.role === "user"), { role: "notice", notice: "noReply" }] : r.messages, changes: r.changes, busy: r.busy };
     } catch (e) {
       const err = e as ApiError;
       if (err.status === 404 || err.status === 403) { chatId.current = null; store.set(key, null); next = EMPTY; }
-      else next = { ...stateRef.current, messages: [...stateRef.current.messages, { role: "notice", text: T.unreachable(err.message) }] };
+      else next = { ...stateRef.current, messages: [...stateRef.current.messages, { role: "notice", notice: "unreachable", text: err.message }] };
     }
     setState(next);
     if (next.busy && openRef.current) timer.current = window.setTimeout(load, POLL_MS);
   }, [api, key]);
 
   useEffect(() => {
-    store.set("chat:open", open ? "1" : null, sessionStorage);
+    store.set("chat:open", open ? "1" : null, "sessionStorage");
     if (open) { ta.current?.focus(); load(); } else clearTimeout(timer.current);
     return () => clearTimeout(timer.current);
   }, [open, load]);
@@ -136,7 +135,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
         (e) => setPreviews((p) => ({ ...p, [ch.id]: <><span className="sev-error">{T.cantApply(e.message)}</span><ol>{ch.ops.map((o, i) => <li key={i}><OpText o={o} /></li>)}</ol></> })),
       );
     }
-  }, [state.changes, api]);
+  }, [state.changes, api, T]);
 
   // keep the log scrolled to the end unless the editor scrolled up
   useEffect(() => { const el = log.current; if (el && (stick.current || sending.current)) el.scrollTop = el.scrollHeight; });
@@ -148,7 +147,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       setState((s) => ({ ...s, messages: [...s.messages, { role: "user", text }], busy: true }));
       const main = document.getElementById("app");
       await api("POST", `chat/${chatId.current}/messages`, { text, page: { path: location.hash.replace(/^#\/?/, ""), title: document.title, text: main ? main.innerText.slice(0, 4000) : "" } });
-      setDraft(""); store.set(`${key}:draft`, null, sessionStorage);
+      setDraft(""); store.set(`${key}:draft`, null, "sessionStorage");
     } catch (e) {
       setState((s) => ({ ...s, busy: false })); note((e as Error).message);
       return;
@@ -193,7 +192,10 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
   const items: ReactNode[] = [];
   state.messages.forEach((msg, i) => {
     if (msg.role === "user") items.push(<div key={i} className="chat-msg me"><Md text={msg.text || ""} D={D} /></div>);
-    else if (msg.role === "notice") items.push(<div key={i} className="chat-note small muted">{msg.text}</div>);
+    else if (msg.role === "notice") {
+      const notice = msg.notice === "noReply" ? T.noReply : msg.notice === "unreachable" ? T.unreachable(msg.text || "") : msg.text;
+      items.push(<div key={i} className="chat-note small muted">{notice}</div>);
+    }
     else (msg.parts || []).forEach((p, j) => {
       const k = `${i}.${j}`;
       if (p.type === "text") items.push(<div key={k} className="chat-msg bot"><Md text={p.text} D={D} /></div>);
@@ -224,7 +226,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       </div>
       <form className="chat-form" onSubmit={(ev) => { ev.preventDefault(); const text = draft.trim(); if (text && !state.busy && !sending.current) send(text); }}>
         <textarea ref={ta} name="text" rows={2} placeholder={T.placeholder} aria-label={T.message} value={draft}
-          onChange={(e) => { setDraft(e.target.value); store.set(`${key}:draft`, e.target.value || null, sessionStorage); }}
+          onChange={(e) => { setDraft(e.target.value); store.set(`${key}:draft`, e.target.value || null, "sessionStorage"); }}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); }
             if (ev.key === "Escape") setOpen(false);
