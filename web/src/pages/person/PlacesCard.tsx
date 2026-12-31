@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { useData } from "../../data";
 import { useLabels, useStrings } from "../../i18n";
-import { placeIndex, yearOf } from "../../places";
+import { placeIndex } from "../../places";
 import { useBrowse, type BEvent } from "../browse/shared";
 import { cssVar, el, useLeaflet } from "../browse/useLeaflet";
 import { usePerson } from "./context";
@@ -15,7 +15,7 @@ interface Stop { key: string; name: string; lat: number; lng: number; first: num
 export function PlacesCard() {
   const S = useStrings();
   const T = S.places.person;
-  const { eventLabel } = useLabels();
+  const { eventLabel, shortYear } = useLabels();
   const { D, people } = useBrowse();
   const { live } = useData();
   const { id, p } = usePerson();
@@ -35,7 +35,7 @@ export function PlacesCard() {
       if (!k || !index[k]) { loose.add(e.place); continue; }
       const s = out.get(k) || { key: k, name: index[k].name, lat: index[k].lat, lng: index[k].lng, first: Infinity, what: [], docs: 0 };
       s.first = Math.min(s.first, e.sort || Infinity);
-      const y = yearOf(e);
+      const y = shortYear(e) || e.dateDisplay;
       s.what.push(`${eventLabel(e)}${y ? ` ${y}` : ""}`);
       out.set(k, s);
     }
@@ -46,7 +46,7 @@ export function PlacesCard() {
       out.set(k, s);
     }
     return { stops: [...out.values()].sort((a, b) => a.first - b.first || a.name.localeCompare(b.name, S.locale)), loose: [...loose] };
-  }, [D, id, p, index, byText, eventLabel, S.locale]);
+  }, [D, id, p, index, byText, eventLabel, shortYear, S.locale]);
 
   const box = useRef<HTMLDivElement>(null);
   const fitted = useRef<unknown>(null);

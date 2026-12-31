@@ -9,7 +9,7 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates", "mapdates"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -188,6 +188,35 @@ test("compact person dates and the graph never show a sort estimate as a recorde
   const title = page.locator("#w-graph .g-node.focus title");
   assert.match(await title.textContent(), /1900–1910.*до 1980/);
   assert.doesNotMatch(await title.textContent(), /1905/);
+});
+
+test("map stops, place summaries and year filters use the recorded interval and localized qualifiers", async (t) => {
+  const page = await open(t, "mapdates", "en", "/person/I4", extendTree((D) => {
+    D.places.period = { name: "Example Place", short: "Example Place", lat: 50, lng: 1, parent: "leeds" };
+    D.people.I4.events.push(
+      { type: "Residence", place: "Example Place", placeKey: "period", date: "1900-1910", dateDisplay: "1900–1910",
+        dateParts: { year: 1900, qualifier: "range", end: { year: 1910 } }, sort: 19050615 },
+      { type: "Birth", place: "Example Place", placeKey: "period", date: "BEF 1890", dateDisplay: "before 1890",
+        dateParts: { year: 1890, qualifier: "before" }, sort: 18900614 },
+    );
+  }));
+  const stop = page.locator("#w-places .pl-stops li").filter({ hasText: "Example Place" });
+  assert.match(await stop.innerText(), /1900–1910/);
+  assert.match(await stop.innerText(), /before 1890/);
+  await choose(page, "ru");
+  assert.match(await stop.innerText(), /до 1890/);
+  await stop.locator("a").click();
+  const summary = page.locator(".place-page h1 + p");
+  assert.match(await summary.innerText(), /до 1890.*1910/);
+  assert.doesNotMatch(await summary.innerText(), /1905/);
+  await page.goto(srv.url + "/#/places?place=period&from=1901&to=1901");
+  const panel = page.locator(".place-panel h2 + p");
+  assert.match(await panel.innerText(), /1900–1910/);
+  assert.doesNotMatch(await panel.innerText(), /1905|1890/);
+  await page.goto(srv.url + "/#/places?q=Example&from=1909&to=1909");
+  const item = page.locator(".places-list.nested button").filter({ hasText: "Example Place" });
+  assert.match(await item.innerText(), /1900–1910/);
+  assert.doesNotMatch(await item.innerText(), /1905|1890/);
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {

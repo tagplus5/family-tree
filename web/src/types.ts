@@ -5,7 +5,7 @@ import type { Locale } from "../../strings/locale.ts";
 import type { DateParts } from "../../strings/genealogy.ts";
 
 export interface Event {
-  fid?: string; type: string; date?: string; place?: string; value?: string; note?: string; dateDisplay?: string; sort?: number | null;
+  fid?: string; type: string; date?: string; place?: string; value?: string; note?: string; dateDisplay?: string; dateParts?: DateParts | null; sort?: number | null;
   citations?: { source?: string; page?: string; url?: string; title?: string; [k: string]: unknown }[];
   review?: { status?: string; by?: string; at?: string; note?: string; evidence?: any[] } | null;
   placeKey?: string; misfiled?: boolean; age?: string; address?: string;

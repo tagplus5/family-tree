@@ -12,7 +12,7 @@ import { useLabels, useStrings } from "../i18n";
 import { PersonLink, norm, useTitle } from "../lib";
 import { mediaUrl } from "../tree";
 import { attachmentImageUrl, documentType, documentUrl } from "../documents";
-import { atDepth, enclosing, isPhoto, placeIndex, rollup, within, yearOf, type Visit } from "../places";
+import { atDepth, enclosing, inYears, isPhoto, placeIndex, rollup, visitPeriod, within, type Visit } from "../places";
 import { useBrowse, type Place } from "./browse/shared";
 import { PlaceForm } from "./browse/PlaceForm";
 import { PlaceSelect } from "./browse/PlaceSelect";
@@ -27,6 +27,7 @@ export function Places() {
   const S = useStrings();
   const T = S.places.map;
   useTitle(T.title);
+  const { shortYear } = useLabels();
   const { D, people } = useBrowse();
   const { live, tree } = useData();
   const [params, setParams] = useSearchParams();
@@ -60,7 +61,7 @@ export function Places() {
     const okPerson = (v: Visit) => (!branch || v.p.branch === branch) && (!direct || v.p.direct);
     const okYear = (y: number | null) => (!from || (y != null && y >= from)) && (!to || (y != null && y <= to));
     return all.map((pl) => ({
-      pl, visits: pl.visits.filter((v) => okPerson(v) && okYear(yearOf(v.e))),
+      pl, visits: pl.visits.filter((v) => okPerson(v) && inYears(v.e, from, to)),
       artifacts: pl.artifacts.filter((a) => (!branch || D.people[a.pid]?.branch === branch) && (!direct || (D.people[a.pid] as any)?.direct) && (!(from || to) || okYear(mediaYear(a.m)))),
     }));
   }, [all, branch, direct, from, to, D]);
@@ -99,8 +100,7 @@ export function Places() {
     const visits = xs.flatMap((x) => x.visits.map((v) => ({ ...v, at: x.pl.key }))).sort((a, b) => (a.e.sort || 9e9) - (b.e.sort || 9e9));
     const seen = new Set<string>(), artifacts: any[] = [];
     for (const x of xs) for (const a of x.artifacts) if (!seen.has(a.m.file)) { seen.add(a.m.file); artifacts.push({ ...a, at: x.pl.key }); }
-    const years = visits.map((v) => yearOf(v.e)).filter((y): y is number => y != null);
-    return { key: sel, visits, artifacts, people: [...new Set(visits.map((v) => v.p.id))], from: years.length ? Math.min(...years) : null, to: years.length ? Math.max(...years) : null };
+    return { key: sel, visits, artifacts, people: [...new Set(visits.map((v) => v.p.id))] };
   }, [sel, shownAll, built]); // eslint-disable-line react-hooks/exhaustive-deps
   // a place without a point of its own (a street, say) is shown on its enclosing place's marker
   const anchor = (k: string) => { let at = k; for (let i = 0; i < 20 && places[at]?.approx && places[at].parent; i++) at = places[at].parent!; return at; };
@@ -251,7 +251,7 @@ export function Places() {
                       <li key={x.pl.key}><button onClick={() => set({ place: x.pl.key })} onMouseEnter={() => markers.current[x.pl.key]?.openTooltip()} onMouseLeave={() => markers.current[x.pl.key]?.closeTooltip()}>
                         <span className="pl-name">{places[x.pl.key]?.short || x.pl.name}</span>
                         {(() => { const up = enclosing(D, x.pl.key).slice(1).map((k) => places[k]?.short || places[k]?.name).reverse(); return up.length ? <span className="pl-in">{T.inPlace(up.join(", "))}</span> : null; })()}
-                        <span className="pl-meta">{T.counts(x.people.length, x.visits.filter((v) => !v.again).length, x.artifacts.length)}{x.pl.from ? ` · ${x.pl.from === x.pl.to ? x.pl.from : `${x.pl.from}–${x.pl.to}`}` : ""}</span>
+                        <span className="pl-meta">{T.counts(x.people.length, x.visits.filter((v) => !v.again).length, x.artifacts.length)}{visitPeriod(x.visits, shortYear)}</span>
                       </button></li>
                     ))}</ul>
                   </li>
@@ -278,7 +278,7 @@ export function Places() {
 function PlacePanel({ x, filtered, onBack, onPick, tree, preview }: { x: { key: string } & ReturnType<typeof rollup>; filtered: boolean; onBack: () => void; onPick: (k: string) => void; tree: string | null; preview?: string | null }) {
   const S = useStrings();
   const T = S.places.map;
-  const { eventLabel } = useLabels();
+  const { eventLabel, shortYear } = useLabels();
   const { D, people } = useBrowse();
   const built = placeIndex(D, people, S.locale);
   const places: Record<string, Place> = D.places || {};
@@ -294,7 +294,7 @@ function PlacePanel({ x, filtered, onBack, onPick, tree, preview }: { x: { key: 
       <button className="linklike small" onClick={onBack}>{T.back}</button>
       {up.length > 0 && <div className="small muted crumbs">{up.map((k, i) => <span key={k}>{i > 0 && " › "}<button className="linklike" onClick={() => onPick(k)}>{places[k].short || places[k].name}</button></span>)}</div>}
       <h2>{pl.short || pl.name}</h2>
-      <p className="small muted">{pl.type ? `${S.places.place.types[pl.type as keyof typeof S.places.place.types] || pl.type} · ` : ""}{T.counts(x.people.length, events.length, x.artifacts.length)}{x.from ? ` · ${x.from === x.to ? x.from : `${x.from}–${x.to}`}` : ""}</p>
+      <p className="small muted">{pl.type ? `${S.places.place.types[pl.type as keyof typeof S.places.place.types] || pl.type} · ` : ""}{T.counts(x.people.length, events.length, x.artifacts.length)}{visitPeriod(x.visits, shortYear)}</p>
       {filtered && <p className="small muted">{T.panelFiltered}</p>}
       <p><Link className="btn sm primary" to={`/place/${x.key}`}>{T.open}</Link></p>
       {kids.length > 0 && <><h4>{T.inside}</h4><ul className="plain">{kids.map((k) => {

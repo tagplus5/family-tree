@@ -9,7 +9,7 @@ import { useLabels, useStrings } from "../i18n";
 import { PersonLink, useTitle } from "../lib";
 import { mediaUrl } from "../tree";
 import { attachmentImageUrl, documentType, documentUrl } from "../documents";
-import { enclosing, isPhoto, km, placeIndex, rollup, storiesAt, within } from "../places";
+import { enclosing, isPhoto, km, placeIndex, rollup, storiesAt, visitPeriod, within } from "../places";
 import { PCard, useBrowse, type Place as PlaceRec } from "./browse/shared";
 import { PlaceForm } from "./browse/PlaceForm";
 import { cssVar, el, useLeaflet } from "./browse/useLeaflet";
@@ -21,7 +21,7 @@ const NEAR_KM: Record<string, number> = { building: 2, street: 3, church: 3, cem
 export function Place() {
   const S = useStrings();
   const T = S.places.place;
-  const { eventLabel } = useLabels();
+  const { eventLabel, shortYear } = useLabels();
   const { key = "" } = useParams();
   const { D, people } = useBrowse();
   const { live, tree } = useData();
@@ -99,7 +99,7 @@ export function Place() {
       <h1>{pl.short || pl.name}</h1>
       <p className="muted">
         {pl.type && <span className="chip">{T.types[pl.type as keyof typeof T.types] || pl.type}</span>} {up.length > 0 && <>{T.inPlace(places[up[up.length - 1]].name)} · </>}
-        {T.summary(all.people.length, events.length, all.artifacts.length)}{all.from ? ` · ${all.from === all.to ? all.from : `${all.from}–${all.to}`}` : ""}
+        {T.summary(all.people.length, events.length, all.artifacts.length)}{visitPeriod(all.visits, shortYear)}
       </p>
       {pl.names && pl.names.length > 0 && <p className="small">{T.alsoCalled}{pl.names.map((n, i) => <span key={i}>{i > 0 && "; "}<b>{n.name}</b>{years(n) && <span className="muted"> ({years(n)})</span>}</span>)}</p>}
       {pl.note && <p className="place-note">{pl.note}</p>}
