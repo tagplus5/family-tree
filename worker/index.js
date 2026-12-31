@@ -2,6 +2,7 @@
  * Family-tree Worker. The database is the source of truth (docs/design/source-of-truth.md).
  *
  *   GET  /api/me                         who you are, which trees you can see, your role in each
+ *   PUT  /api/me/locale                  save the signed-in viewer's interface language
  *   GET  /api/tree?tree=ID               the tree, derived from raw rows and scoped to your grant + view
  *   GET  /api/todos?tree=&status=&assignee=me|unassigned|<principal>&person=
  *   POST /api/todos                      {person?, task, where?, priority?, assignee?}
@@ -56,6 +57,7 @@ import { stripImageMetadata } from "./image-meta.js";
 import { documentType, FILE_LIMIT, REPORT_LIMIT } from "./documents.ts";
 import { isUploadPath, handleUpload } from "./upload-slots.js";
 import { S } from "../strings/index.ts";
+import { isLocale } from "../strings/locale.ts";
 
 const TODO_STATUSES = ["open", "in_progress", "needs_review", "done", "wont_do"];
 const PRIORITY = ["high", "medium", "low"];
@@ -122,6 +124,7 @@ async function route(c) {
   const p = url.pathname.replace(/\/+$/, "");
   let r;
   if (p === "/api/me" && m === "GET") return me(c);
+  if (p === "/api/me/locale" && m === "PUT") return setLocale(c);
   if (p === "/api/tree" && m === "GET") {
     const g = grantOrFail(c), pv = c.url.searchParams.get("preview_view");
     if (pv && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
@@ -200,11 +203,28 @@ async function me(c) {
   const a = c.access;
   return json({
     principal: a.principal, kind: a.kind, displayName: a.displayName, isOwner: a.isOwner, personId: a.personId,
+    uiLocale: a.uiLocale,
     trees: a.grants.map((g) => ({ id: g.tree_id, name: g.tree_name, role: g.role, view: g.view_id })),
     sourceOfTruth: await meta(c.env, "source_of_truth"),
     ai: Agent.enabled(c.env), // research runs and AI profiles are available
     aiSearch: AiSearch.enabled(c.env), // meaning-based search (worker/ai-search.js)
   });
+}
+
+async function setLocale(c) {
+  const { principal, kind, grants, uiLocale } = c.access;
+  if (kind !== "person" || !grants.length) fail(403, S.api.auth.localeForbidden);
+  const d = await body(c);
+  if (!isLocale(d.locale) || Object.keys(d).length !== 1) fail(400, S.api.auth.invalidLocale);
+  if (d.locale !== uiLocale) {
+    // A grant can predate the member row. Never overwrite the person's link or role.
+    await write(c.env, [
+      c.env.DB.prepare("INSERT INTO members (principal, created_at, ui_locale) VALUES (?, ?, ?) ON CONFLICT(principal) DO UPDATE SET ui_locale = excluded.ui_locale")
+        .bind(principal, now(), d.locale),
+      audit(c.env, { actor: principal, actorKind: kind, entityType: "member", entityId: principal, op: "set-locale" }),
+    ]);
+  }
+  return json({ uiLocale: d.locale });
 }
 
 // ---------------------------------------------------------------- to-dos
@@ -1014,7 +1034,8 @@ async function linkMe(c) {
 async function admin(c) {
   if (!can.admin(c.access)) fail(403, S.api.auth.ownerOnly);
   const q = (s) => c.env.DB.prepare(s).all().then((r) => r.results);
-  const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"), q("SELECT * FROM members"), q("SELECT * FROM grants")]);
+  const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"),
+    q("SELECT principal, kind, display_name, person_id, is_owner, created_at, invited_by FROM members"), q("SELECT * FROM grants")]);
   return json({
     trees: trees.map((t) => ({ ...t, definition: parse(t.definition, {}) })),
     views: views.map((v) => ({ ...v, filter: parse(v.filter, {}) })), members, grants,

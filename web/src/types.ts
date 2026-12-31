@@ -1,6 +1,8 @@
 // The shapes /api/tree and /api/me return, as far as the React pages use them. The tree is derived server-side
 // (worker/derive.js) and scoped to the viewer (worker/scope.js).
 
+import type { Locale } from "../../strings/locale.ts";
+
 export interface Event {
   fid?: string; type: string; date?: string; place?: string; value?: string; note?: string; dateDisplay?: string; sort?: number | null;
   citations?: { source?: string; page?: string; url?: string; title?: string; [k: string]: unknown }[];
@@ -9,6 +11,7 @@ export interface Event {
 }
 export interface Person {
   id: string; name: string; given: string; surname: string; sex?: string;
+  nameKind?: "unknown" | "missingGiven" | "anonymous";
   names: { fid?: string; given: string; surname: string; suffix?: string; type?: string }[];
   events: Event[]; famc: string[]; fams: string[];
   birth?: { year?: number | null; date?: string; place?: string } | null;
@@ -25,6 +28,7 @@ export interface Research {
   branches?: Branch[]; stories?: Story[]; findings?: any[]; todo?: any[]; context?: any[]; [k: string]: unknown;
 }
 export interface Account {
+  uiLocale: Locale | null;
   principal: string; kind: string; displayName?: string; isOwner: boolean; personId?: string | null;
   trees: { id: string; name: string; role: string; view?: string | null }[]; ai?: boolean;
 }
