@@ -47,6 +47,7 @@ export const api = {
     sourceCitedOutsideFamilies: "This source is also cited on families outside the tree you can see; ask the owner.",
     agentsSuggest: "Agents suggest changes (POST /api/proposals with kind \"edit\"); they don't edit directly.",
     editorsOnly: "Only editors can change the tree directly. Use \"Suggest a change\" instead.",
+    notesHidden: "Notes are unavailable in this view.",
     personStatusHidden: "Person research status is unavailable in this view.",
     reasonRequired: "Say why (reason) — it's kept in the history.",
     conflict: "Someone changed this while you were editing. Reload and try again.",

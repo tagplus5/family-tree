@@ -61,6 +61,9 @@ test("the notes filter covers photos, source records, citations and status witho
   full.sources.S1 = { id: "S1", title: "Example source", note: "Restricted source note" };
   full.people.I1.citations = [{ source: "S1", page: "123", note: "Restricted citation note" }];
   full.people.I1.statusNote = full.research.people_status.I1.note = "Restricted status note";
+  full.research.findings[0].proposed_ops = [{ op: "person.update", id: "I3",
+    set: { notes: ["Restricted proposal"], status_note: "Restricted update", sex: "M" } }];
+  full.research.findings[1].proposed_ops = [{ op: "person.update", id: "I1", set: { sex: "M" } }];
   const before = structuredClone(full);
   for (const media of [false, true]) for (const sources of [false, true]) {
     const data = scopeBundle(full, { tree: TREE, view: { notes: false, media, sources } });
@@ -70,6 +73,8 @@ test("the notes filter covers photos, source records, citations and status witho
     assert.equal(data.sources.S1?.title, sources ? "Example source" : undefined);
     assert.equal(data.people.I1.citations[0]?.page, sources ? "123" : undefined);
     assert.equal(data.scope.view.notes, false);
+    assert.equal(data.research.findings[0].proposed_ops, undefined);
+    assert.deepEqual(data.research.findings[1].proposed_ops, full.research.findings[1].proposed_ops);
   }
   const visible = scopeBundle(full, { tree: TREE, view: { notes: true } });
   assert.equal(visible.research.media.I1[0].note, "Restricted photo note");

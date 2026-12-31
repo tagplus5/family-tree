@@ -47,6 +47,7 @@ export const api = {
     sourceCitedOutsideFamilies: "También hay registros de familias fuera de la parte visible del árbol que citan esta fuente. Consulta al propietario.",
     agentsSuggest: "Los agentes solo pueden proponer cambios (POST /api/proposals con \"edit\" en el campo kind).",
     editorsOnly: "Solo los editores pueden modificar el árbol directamente. Elige «Sugerir un cambio».",
+    notesHidden: "Las notas no están disponibles en esta vista.",
     personStatusHidden: "El estado de la investigación sobre esta persona no está disponible en esta vista.",
     reasonRequired: "Indica el motivo (reason). Se guardará en el historial.",
     conflict: "Alguien modificó el registro mientras lo editabas. Vuelve a cargar la página e inténtalo de nuevo.",

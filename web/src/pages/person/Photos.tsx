@@ -89,15 +89,14 @@ function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
         </div>
         {live && <form className="filters lb-edit" hidden={!editing} onSubmit={async (ev) => {
           ev.preventDefault();
-          const form = ev.currentTarget, set: Record<string, string> = {};
-          for (const k of ["caption", "type", "date", "place", "note"]) set[k] = String((form.elements.namedItem(k) as HTMLInputElement).value).trim();
+          const set = Object.fromEntries([...new FormData(ev.currentTarget)].map(([k, v]) => [k, String(v).trim()]));
           if (await change([{ op: "media.update", person: id, file: m.file, set }], { reason: provenance.photos.updateReason })) done();
         }}>
           <input name="caption" defaultValue={m.caption || ""} placeholder={T.caption} style={{ flex: 2, minWidth: 200 }} />
           <select name="type" defaultValue={m.type || ""}><Options map={MEDIA_TYPES} blank={T.kind} /></select>
           <input name="date" defaultValue={m.date || ""} placeholder={T.date} style={{ maxWidth: 170 }} />
           <input name="place" defaultValue={m.place || ""} placeholder={T.place} style={{ flex: 1, minWidth: 160 }} />
-          <input name="note" defaultValue={m.note || ""} placeholder={T.note} style={{ flexBasis: "100%" }} />
+          {D.scope?.view.notes !== false && <input name="note" defaultValue={m.note || ""} placeholder={T.note} style={{ flexBasis: "100%" }} />}
           <button className="btn primary">{editor ? T.save : T.suggest}</button>
         </form>}
       </div>

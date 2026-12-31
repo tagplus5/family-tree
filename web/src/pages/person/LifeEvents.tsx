@@ -136,6 +136,7 @@ export function FactsChip() {
 function FactTools({ fid }: { fid: string }) {
   const T = useStrings().person.lifeEvents;
   const { p, verify, setVerify } = usePerson();
+  const showNotes = useData().D.scope?.view.notes !== false;
   const [prov, setProv] = useState(false);
   const e = (p.events || []).find((x: any) => x.fid === fid);
   if (!e) return null;
@@ -143,7 +144,7 @@ function FactTools({ fid }: { fid: string }) {
   return (
     <>
       <FactBadge r={e.review} />{" "}
-      <button className="linklike fact-verify" data-fid={fid} onClick={() => setVerify({ fid, at: "fact", preset: {} })}>{e.review && e.review.status !== "unverified" ? T.review : T.verify}</button>{" "}
+      {showNotes && <button className="linklike fact-verify" data-fid={fid} onClick={() => setVerify({ fid, at: "fact", preset: {} })}>{e.review && e.review.status !== "unverified" ? T.review : T.verify}</button>}{" "}
       <button className="linklike fact-prov" data-fid={fid} onClick={() => setProv((x) => !x)}>{T.history}</button>
       {open && <VerifyForm e={e} preset={verify!.preset} />}
       {prov && <Provenance fid={fid} />}

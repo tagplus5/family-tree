@@ -402,6 +402,52 @@ test("shared edits and suggestions keep generated reasons stable and preserve au
   }
 });
 
+test("edit and suggestion forms omit hidden notes across language changes", async (t) => {
+  srv.env.DB.exec(`INSERT INTO views (id,name,filter) VALUES ('quiet','Quiet','{"notes":false}');`);
+  for (const role of ["editor", "member"]) {
+    const principal = "quiet-" + role;
+    await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role,view_id) SELECT ?,id,?,'quiet' FROM trees")
+      .bind(principal + "@example.test", role).run();
+    const page = await open(t, principal, "es", "/source/S77", extendTree((D) => {
+      D.sources.S77 = { id: "S77", title: "Example source" };
+      D.research.media.I4 = [{ file: "example.jpg", caption: "Example caption" }];
+    }));
+    page.on("dialog", (dialog) => dialog.dismiss());
+    await page.route(/\/api\/(edit|proposals)\b/, (r) => r.fulfill({ status: 409, json: { error: "Example conflict" } }));
+    const submit = async (form, action, memberPath = "proposals") => {
+      const path = "/api/" + (role === "editor" ? "edit" : memberPath);
+      const request = page.waitForRequest((r) => new URL(r.url()).pathname === path && r.method() === "POST");
+      await form.locator("button.primary").click();
+      const data = (await request).postDataJSON();
+      const op = (data.payload || data).ops[0];
+      assert.equal(op.op, action);
+      assert.ok(!Object.hasOwn(op.data || op.set || op, "note"));
+    };
+    await page.locator('#src-tools [data-a="edit"]').click();
+    const source = page.locator(".source-form");
+    await source.locator('[name="title"]').fill("Updated source");
+    await source.locator('[name="reason"]').fill("Example reason");
+    await choose(page, "uk");
+    await submit(source, "source.upsert");
+    assert.equal(await source.locator('[name="note"]').count(), 0);
+    await page.goto(srv.url + "/#/place/leeds");
+    await page.locator(".place-layout aside .btn-row .btn").first().click();
+    const place = page.locator(".place-form");
+    await choose(page, "ru");
+    await submit(place, "place.save");
+    assert.equal(await place.locator("textarea").count(), 0);
+    await page.goto(srv.url + "/#/person/I4");
+    await page.locator('[data-w="event"]').click();
+    assert.equal(await page.locator('#w-form [name="note"], [data-w="review"], .fact-verify, #w-comments').count(), 0);
+    await page.locator("#w-photos figure").first().click();
+    await page.locator('dialog.lightbox [data-a="edit"]').click();
+    const photo = page.locator(".lb-edit");
+    await photo.locator('[name="caption"]').fill("Updated caption");
+    assert.equal(await photo.locator('[name="note"]').count(), 0);
+    await submit(photo, "media.update", "edit/preview");
+  }
+});
+
 test("an open desktop chat leaves the language choices accessible and keeps its draft without refetching", async (t) => {
   let loads = 0;
   const page = await open(t, "chat", "en-US", "/people", async (p) => {

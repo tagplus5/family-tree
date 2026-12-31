@@ -109,6 +109,17 @@ test("an editor's assistant sees living relatives in full", async () => {
   assert.ok(v.events.length > 0);
 });
 
+test("chat changes cannot clear a note hidden from the editor", async () => {
+  const principal = "quiet@example.test";
+  await call("PUT", "/api/admin/views/quiet", { body: { name: "No notes", filter: { notes: false } } });
+  await call("PUT", "/api/admin/grants", { body: { principal, tree_id: "all", role: "editor", view_id: "quiet" } });
+  const chat = await chatRow(await newChat(principal));
+  const result = await Chat.proposeChange(env, chat, { summary: "Example", reason: "Example correction",
+    ops: [{ op: "person.update", id: dead().id, set: { sex: "U", notes: [] } }] });
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(" "), /notes are unavailable/i);
+});
+
 test("chat notices carry stable keys and the chat budget error follows the request locale", async () => {
   const id = await newChat();
   env.AI_CHAT_DAILY_BUDGET_USD = "0";

@@ -21,7 +21,8 @@ export function targetFact(p: any, f: any) {
 export function FindingWithActions({ f }: { f: any }) {
   const T = useStrings().person.findings;
   const { ago, FINDING_KINDS } = useLabels();
-  const { editor, live, api } = useData();
+  const { D, editor, live, api } = useData();
+  const showNotes = D.scope?.view.notes !== false;
   const { id, p, queue, verify, setVerify, fix, setFix, commentBox } = usePerson();
   const who = useWho();
   const res = f.resolution;
@@ -62,13 +63,13 @@ export function FindingWithActions({ f }: { f: any }) {
   const btns: [string, string, boolean][] = [];
   if (!res) {
     if (editor || live) {
-      if (f.kind === "confirmed" && target) btns.push(["verify", T.actions.verify, true]);
+      if (showNotes && f.kind === "confirmed" && target) btns.push(["verify", T.actions.verify, true]);
       if ((f.proposed_ops || []).length) btns.push(["apply", T.actions.apply, true]);
       if (["correction", "data-error", "conflict", "new-fact"].includes(f.kind)) btns.push(["fix", f.kind === "new-fact" ? T.actions.addToTree : T.actions.fixInTree, !(f.proposed_ops || []).length]);
-      if (f.kind === "conflict" && target) btns.push(["dispute", T.actions.dispute, false]);
+      if (showNotes && f.kind === "conflict" && target) btns.push(["dispute", T.actions.dispute, false]);
       if (editor) btns.push(["keep", f.kind === "confirmed" ? T.actions.done : T.actions.keep, false]);
     }
-    btns.push(["discuss", T.actions.discuss, false]);
+    if (showNotes) btns.push(["discuss", T.actions.discuss, false]);
   }
   const verifyHere = verify && verify.at === "finding" && verify.finding === f.id && target;
   return (

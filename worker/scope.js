@@ -249,6 +249,28 @@ function namesOf(p) {
   return out;
 }
 
+const isNoteKey = (key) => key === "note" || key === "notes" || key === "status_note" || key === "statusNote";
+
+// A hidden note can be nested in a citation, a proposed operation or an audit snapshot.
+// Even a blank field in a request is significant because it clears the stored value.
+function noteFields(value, found = []) {
+  if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (isNoteKey(key)) found.push(item);
+      else noteFields(item, found);
+    }
+  }
+  return found;
+}
+
+export const editsNotes = (payload) => noteFields(payload).length > 0;
+
+// Removing a fact, merging records or reverting a batch can change notes implicitly.
+export function notesChanged(before, after) {
+  const values = (record) => JSON.stringify(noteFields(record).filter((value) => value?.length));
+  return values(before) !== values(after);
+}
+
 /** Apply the tree's free-text redaction to data assembled outside scopeBundle (history, queues, comments). */
 export function scrubFor(value, full, bundle) {
   const hidden = new Set(Object.keys(full.people).filter((id) => !Object.hasOwn(bundle.people, id)));
@@ -284,7 +306,8 @@ export function scrub(out, hidden, allPeople, visiblePeople, nameOnly = new Set(
   // Notes also occur on nested citations, sources, media, places and status records.
   // Leave record IDs and the view's own boolean switches intact.
   const allowed = ([key, value]) => !hidden.has(key)
-    && !(hideNotes && typeof value === "string" && (key === "note" || key === "statusNote"));
+    && !(hideNotes && isNoteKey(key) && (typeof value === "string" || (Array.isArray(value) && value.length)))
+    && !(hideNotes && key === "proposed_ops" && editsNotes(value));
   const walk = (x) => {
     if (typeof x === "string") return clean(x);
     if (Array.isArray(x)) return x.map(walk);

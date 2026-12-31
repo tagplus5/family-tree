@@ -84,11 +84,11 @@ const EVENT_TYPES = ["Birth", "Baptism", "Christening", "Death", "Burial", "Marr
 
 function Editor() {
   const T = useStrings().person.work;
-  const { editor } = useData();
+  const { D, editor } = useData();
   const { form, openForm, canEdit } = usePerson();
   const verb = canEdit ? T.editor.edit : T.editor.suggest;
   const A = T.editor.actions;
-  const ACTIONS: [string, string][] = [["event", A.event], ["name", A.name], ["sex", A.sex], ["parent", A.parent], ["spouse", A.spouse], ["child", A.child], ["photo", A.photo], ["merge", A.merge], ...(editor ? [["review", A.review] as [string, string]] : [])];
+  const ACTIONS: [string, string][] = [["event", A.event], ["name", A.name], ["sex", A.sex], ["parent", A.parent], ["spouse", A.spouse], ["child", A.child], ["photo", A.photo], ["merge", A.merge], ...(editor && D.scope?.view.notes !== false ? [["review", A.review] as [string, string]] : [])];
   return (
     <section className="card" id="w-edit"><h2>{verb}</h2>
       <p className="small muted">{canEdit ? T.editor.editorHelp : T.editor.memberHelp}</p>
@@ -132,7 +132,7 @@ function EditForm({ kind }: { kind: string }) {
           {eventType && !EVENT_TYPES.includes(eventType) && <option value={eventType}>{S.common.eventTypes[eventType] || eventType}</option>}
           {EVENT_TYPES.map((t) => <option key={t} value={t}>{S.common.eventTypes[t] || t}</option>)}
         </select>
-        <input name="date" placeholder={T.form.date} /><input name="place" list="w-places" placeholder={T.form.place} title={T.form.placeHelp} /><input name="value" placeholder={T.form.detail} /><input name="note" placeholder={T.form.note} /><label className="small"><input type="checkbox" name="personal" /> {T.form.knowIt}</label><label className="small"><input type="checkbox" name="remove" /> {T.form.removeFact}</label>
+        <input name="date" placeholder={T.form.date} /><input name="place" list="w-places" placeholder={T.form.place} title={T.form.placeHelp} /><input name="value" placeholder={T.form.detail} />{D.scope?.view.notes !== false && <input name="note" placeholder={T.form.note} />}<label className="small"><input type="checkbox" name="personal" /> {T.form.knowIt}</label><label className="small"><input type="checkbox" name="remove" /> {T.form.removeFact}</label>
       </>;
       submit = (f) => {
         const fid = val(f, "fid");

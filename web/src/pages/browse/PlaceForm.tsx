@@ -54,6 +54,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
   const [lat, setLat] = useState(own ? String(current!.lat) : "");
   const [lng, setLng] = useState(own ? String(current!.lng) : "");
   const [names, setNames] = useState<AltName[]>((current?.names || []).map((n) => ({ name: n.name, from: n.from ? String(n.from) : "", to: n.to ? String(n.to) : "" })));
+  const showNotes = D.scope?.view.notes !== false;
   const [note, setNote] = useState(current?.note || "");
   const [q, setQ] = useState(texts[0] || (current ? current.name : ""));
   const [hits, setHits] = useState<Hit[] | null>(null);
@@ -158,7 +159,8 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
     const enclosingName = parent && places[parent] ? places[parent].name : "";
     const full = enclosingName ? `${name.trim()}, ${enclosingName}` : name.trim();
     const key = placeKey || placeKeyFor(enclosingName ? `${name}, ${places[parent].short || enclosingName}` : name, places);
-    const op: any = { op: "place.save", key, name: name.trim(), type: type || null, parent: parent || null, lat: point ? point[0] : null, lng: point ? point[1] : null, names: alt, note: note.trim() || null };
+    const op: any = { op: "place.save", key, name: name.trim(), type: type || null, parent: parent || null, lat: point ? point[0] : null, lng: point ? point[1] : null, names: alt };
+    if (showNotes) op.note = note.trim() || null;
     if (current) op.texts = kept; else if (texts.length) op.texts = texts;
     if (await send([op], current ? provenance.places.reasonEdit(full) : provenance.places.reasonNew(full))) done(!current && !texts.length ? `#/place/${key}` : undefined);
   }
@@ -228,7 +230,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
           <button type="button" className="linklike small" style={{ alignSelf: "flex-start" }} onClick={() => setNames([...names, { name: "", from: "", to: "" }])}>{T.addName}</button>
           <span className="small muted">{T.namesHelp}</span>
         </div>
-        <label className="field">{T.note}<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        {showNotes && <label className="field">{T.note}<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>}
         {current && kept.length > 0 && (
           <div className="field"><span>{T.texts}</span>
             <ul className="place-texts">{kept.map((t) => <li key={t}>{t} <button type="button" className="linklike" aria-label={T.removeText(t)} onClick={() => setKept(kept.filter((x) => x !== t))}>×</button></li>)}</ul>

@@ -11,6 +11,7 @@ import { can } from "../auth.js";
 import { referencedIds, applyOps, OpError, editsPersonStatus, documentSource } from "../ops.js";
 import { S } from "../messages.js";
 import { editScopeError } from "../edit-access.js";
+import { editsNotes } from "../scope.js";
 import { loadEditable } from "../store.js";
 import { personRecordFiles } from "./chat-files.js";
 import { recordUsage } from "./config.js";
@@ -228,6 +229,7 @@ export async function checkChange(env, sc, ops) {
   if (ops.length > 50) return { errors: [S.api.chat.tooManyOps] };
   const b = sc.bundle;
   const { people, families } = referencedIds(ops);
+  if (!b.scope.view.notes && editsNotes(ops)) errors.push(S.api.edit.notesHidden);
   if (!b.scope.view.research && ops.some(editsPersonStatus)) errors.push(S.api.edit.personStatusHidden);
   for (const op of ops) {
     if (op.op === "media.attach") errors.push(S.api.uploads.uploadNotOwned);

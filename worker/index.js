@@ -50,7 +50,7 @@ import { withResilientDB } from "./d1-retry.js";
 import * as Stories from "./stories.js";
 import * as AiSearch from "./ai-search.js";
 import { detailsVisible, familyVisible, batchVisible, editScopeError } from "./edit-access.js";
-import { followAlias, scrubFor, validTreeDefinition, validViewFilter } from "./scope.js";
+import { editsNotes, followAlias, scrubFor, validTreeDefinition, validViewFilter } from "./scope.js";
 import * as Mcp from "./mcp.js";
 import { UPLOAD_TYPES, imageType, safeMediaType } from "./media-types.js";
 import { stripImageMetadata } from "./image-meta.js";
@@ -432,6 +432,7 @@ const storyTargetsVisible = (b, payload) => (payload.story_updates || []).every(
 
 function proposalVisible(c, b, row) {
   const payload = followMerges(parse(row.payload, {}), b.aliases);
+  if (!b.scope.view.notes && editsNotes(payload)) return false;
   if (row.kind === "research") {
     return b.scope.view.research && storyTargetsVisible(b, payload) &&
       (c.access.isOwner || (!dropMissing(payload, (id) => detailsVisible(b, id)).dropped &&
@@ -456,6 +457,7 @@ async function createProposal(c, d) {
   const b = await scoped(c, g);
   if (kind === "research") {
     if (!b.scope.view.research) fail(403, S.api.proposals.cantSuggest);
+    if (!b.scope.view.notes && editsNotes(payload)) fail(403, S.api.edit.notesHidden);
     const errs = validateBatch(d.payload, (pid) => detailsVisible(b, pid));
     if (errs.length) fail(422, S.api.proposals.batchInvalid, { errors: errs });
     if (!storyTargetsVisible(b, payload)) fail(404, S.api.proposals.noSuch);
@@ -604,6 +606,7 @@ async function todoCloseStatements(c, row, payload, d, t, id, g) {
 async function checkEdit(c, g, payload, { uploader = self(c) }) {
   if (!payload || !Array.isArray(payload.ops) || !payload.ops.length) fail(400, S.api.edit.opsRequired);
   const b = await scoped(c, g);
+  if (!b.scope.view.notes && editsNotes(payload)) fail(403, S.api.edit.notesHidden);
   for (const op of payload.ops) {
     if (!op || typeof op.op !== "string") fail(422, S.api.ops.unknownOp(op?.op));
     if (editsPersonStatus(op) && !b.scope.view.research) fail(403, S.api.edit.personStatusHidden);

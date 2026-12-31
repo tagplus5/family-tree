@@ -193,6 +193,67 @@ test("preview graph paths respect the same visible people as the tree", async ()
   assert.equal((await call("GET", path)).data.found, true);
 });
 
+test("editors and members can change visible fields without changing or approving hidden notes", async () => {
+  const editor = "quiet-editor@example.test", member = "quiet-member@example.test";
+  await call("PUT", "/api/admin/views/quiet", { body: { name: "No notes", filter: { notes: false } } });
+  for (const [principal, role] of [[editor, "editor"], [member, "member"]]) {
+    const grant = await call("PUT", "/api/admin/grants", { body: { principal, role, tree_id: "all", view_id: "quiet" } });
+    assert.equal(grant.status, 200);
+  }
+  const edit = (as, ops) => call("POST", "/api/edit", { as, body: { tree: "all", reason: "Example edit", ops } });
+  const suggest = (as, ops) => call("POST", "/api/proposals", { as, body: { tree: "all", kind: "edit", payload: { reason: "Example suggestion", ops } } });
+  const approve = (as, id) => call("POST", `/api/proposals/${id}/approve`, { as });
+  const note = "Hidden example note", file = "example.jpg";
+  const setup = await edit(OWNER, [
+    { op: "source.upsert", id: "S77", data: { title: "Example source", note } },
+    { op: "media.attach", person: any, file, caption: "Example caption", note },
+    { op: "place.save", key: "leeds", note },
+  ]);
+  assert.equal(setup.status, 200, JSON.stringify(setup.data));
+  const records = async (as) => {
+    const { data } = await call("GET", "/api/tree?tree=all", { as });
+    return [data.sources.S77, data.research.media[any].find((item) => item.file === file), data.places.leeds];
+  };
+  assert.deepEqual((await records(editor)).map((r) => r.note), [undefined, undefined, undefined]);
+  assert.deepEqual((await records(OWNER)).map((r) => r.note), [note, note, note]);
+  const hidden = [
+    { op: "source.upsert", id: "S77", data: { title: "Updated source", note: "" } },
+    { op: "media.update", person: any, file, set: { caption: "Updated caption", note: "Replace note" } },
+    { op: "place.save", key: "leeds", note: null },
+    { op: "media.detach", person: any, file },
+    { op: "person.update", id: any, set: { notes: [] } },
+    { op: "person.update", id: any, set: { status_note: "Replace note" } },
+    { op: "event.update", entity: "person", id: any, fid: (await person(any)).events[0].fid, set: { note: "" } },
+  ];
+  for (const op of hidden) {
+    assert.equal((await edit(editor, [op])).status, 403, op.op);
+    assert.equal((await suggest(member, [op])).status, 403, op.op);
+  }
+  const proposal = await suggest(MEMBER, [hidden[1]]);
+  assert.equal(proposal.status, 201);
+  const id = proposal.data.proposal.id;
+  const list = (await call("GET", "/api/proposals?tree=all", { as: editor })).data.proposals;
+  assert.ok(!list.some((p) => p.id === id));
+  assert.equal((await approve(editor, id)).status, 404);
+  assert.equal((await call("POST", `/api/changes/${setup.data.batch}/revert?tree=all`, { as: editor })).status, 404);
+  const visible = (text) => [
+    { op: "source.upsert", id: "S77", data: { title: text } },
+    { op: "media.update", person: any, file, set: { caption: text } },
+    { op: "place.save", key: "leeds", name: text },
+  ];
+  const change = await edit(editor, visible("Direct change"));
+  assert.equal(change.status, 200);
+  assert.equal((await call("POST", `/api/changes/${change.data.batch}/revert?tree=all`, { as: editor })).status, 200);
+  const safe = await suggest(member, visible("Suggested change"));
+  assert.equal(safe.status, 201);
+  assert.equal((await approve(editor, safe.data.proposal.id)).status, 200);
+  const [source, photo, place] = await records(OWNER);
+  assert.deepEqual([source.title, photo.caption, place.short], Array(3).fill("Suggested change"));
+  assert.deepEqual([source.note, photo.note, place.note], [note, note, note]);
+  assert.equal((await approve(EDITOR, id)).status, 200);
+  assert.equal((await records(OWNER))[1].note, "Replace note");
+});
+
 test("GEDCOM export is scoped and editor-only; JSON export is owner-only", async () => {
   assert.equal((await call("GET", "/api/export.ged?tree=all", { as: MEMBER })).status, 403);
   const g = await call("GET", "/api/export.ged?tree=all", { as: EDITOR });

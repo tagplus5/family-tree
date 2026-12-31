@@ -29,12 +29,14 @@ const FIELDS = ["author", "publication", "repository", "url", "apid"] as const;
 export function SourceForm({ s = {}, onSave, onCancel, submit }: { s?: any; onSave: (data: any, reason: string) => void; onCancel?: () => void; submit: string }) {
   const T = useStrings().admin.sources.edit;
   const { SOURCE_KINDS } = useLabels();
+  const showNotes = useData().D.scope?.view.notes !== false;
   return (
     <form className="card sub source-form" onSubmit={(ev) => {
       ev.preventDefault();
       const f = ev.currentTarget, v = (k: string) => String(((f.elements.namedItem(k) as HTMLInputElement | null)?.value) || "").trim();
       const data: any = {};
-      for (const k of ["title", "type", ...FIELDS, "note", "text"]) data[k] = v(k);
+      for (const k of ["title", "type", ...FIELDS, "text"]) data[k] = v(k);
+      if (showNotes) data.note = v("note");
       if (!data.title) return alert(T.needsTitle);
       if (data.url && !/^https?:\/\//i.test(data.url)) return alert(T.badLink);
       onSave(data, v("reason"));
@@ -44,7 +46,7 @@ export function SourceForm({ s = {}, onSave, onCancel, submit }: { s?: any; onSa
         <select name="type" aria-label={T.kind} defaultValue={s.type || ""}><Options map={SOURCE_KINDS} blank={T.kind} /></select>
       </div>
       <div className="filters">{FIELDS.map((k) => <input key={k} name={k} defaultValue={s[k] || ""} placeholder={T.fields[k]} style={{ flex: 1, minWidth: 200 }} />)}</div>
-      <textarea name="note" rows={2} defaultValue={s.note || ""} placeholder={T.note} style={{ width: "100%" }} />
+      {showNotes && <textarea name="note" rows={2} defaultValue={s.note || ""} placeholder={T.note} style={{ width: "100%" }} />}
       <textarea name="text" rows={4} defaultValue={s.text || ""} placeholder={T.text} style={{ width: "100%" }} />
       <div className="filters">
         <input name="reason" required placeholder={T.reason} style={{ flex: 2, minWidth: 220 }} />

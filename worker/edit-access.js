@@ -2,7 +2,7 @@
 import { S } from "./messages.js";
 import { canReadDisclosure } from "./bundle.js";
 import { parse } from "./db.js";
-import { followAlias } from "./scope.js";
+import { followAlias, notesChanged } from "./scope.js";
 import { storyPeople } from "./stories.js";
 
 export const detailsVisible = (bundle, id) => Object.hasOwn(bundle.people, id) && !bundle.people[id].private;
@@ -14,6 +14,7 @@ export function editScopeError(bundle, result) {
   const created = new Set(result.touched.filter((x) => x.type === "person" && x.before == null).map((x) => x.id));
   const person = (id) => detailsVisible(bundle, id) || created.has(id);
   for (const x of result.touched) {
+    if (!bundle.scope.view.notes && notesChanged(x.before, x.after)) return S.api.edit.notesHidden;
     if ((x.type === "person" || x.type === "media_map") && x.before != null && !person(x.id)) return S.api.edit.sourceCitedOutsidePeople;
     if (x.type === "source" && x.before != null && !Object.hasOwn(bundle.sources, x.id)) return S.api.edit.sourceNotVisible(x.id);
     if (x.type === "family" && (!familyVisible(bundle, x.before, person) || !familyVisible(bundle, x.after, person))) {
@@ -31,6 +32,7 @@ export async function batchVisible(env, bundle, batchId) {
     await canReadDisclosure(env, bundle, null);
   return rows.every((row) => {
     const { entity_type: type, entity_id: id } = row;
+    if (!bundle.scope.view.notes && notesChanged(parse(row.before), parse(row.after))) return false;
     if (type === "person") return person(id);
     if (type === "status") return bundle.scope.view.research && person(id);
     if (type === "family") return family(row.before) && family(row.after);
