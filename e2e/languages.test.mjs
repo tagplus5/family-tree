@@ -9,11 +9,11 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
-  for (const principal of ["chat", "pending", "apply", "undo"]) {
+  for (const principal of ["chat", "pending", "apply", "undo", "upload"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -202,6 +202,24 @@ test("a missing language download still opens the site in English without saving
   assert.equal(await lang(page), "ru");
 });
 
+for (const step of ["catalog", "save"]) test(`a stalled language ${step} releases the controls and allows another choice`, async (t) => {
+  const pattern = step === "catalog" ? "**/assets/site-*.js" : "**/api/me/locale";
+  const request = Promise.withResolvers();
+  const page = await open(t, step, "en-US", "/people", async (p) => {
+    await p.clock.install();
+    await p.route(pattern, (r) => { request.resolve(r); }, { times: 1 });
+  });
+  await page.locator("#language").click();
+  await page.locator('#language-options [lang="es"]').click();
+  const route = await request.promise;
+  await page.clock.fastForward(31000);
+  await page.locator('.language-switch [role="alert"]').waitFor({ timeout: 1500 });
+  assert.equal(await lang(page), step === "catalog" ? "en" : "es");
+  await choose(page, "uk");
+  await route.abort().catch(() => {}); // The earlier preference request may already have been canceled.
+  assert.equal(await lang(page), "uk");
+});
+
 test("a slow save keeps the language active and prevents conflicting writes", async (t) => {
   let release;
   const wait = new Promise((resolve) => { release = resolve; });
@@ -307,6 +325,32 @@ for (const action of ["apply", "undo"]) test(`chat ${action} waits for a concurr
     await page.locator("#language").waitFor();
     assert.equal(await lang(page), "es");
   } finally { decision.resolve(); language.resolve(); }
+});
+
+test("a completed upload stays locked and a failed language save is reported before reload", async (t) => {
+  const language = Promise.withResolvers();
+  let notice, uploads = 0;
+  const page = await open(t, "upload", "en-US", "/person/I4", async (p) => {
+    await p.route("**/api/me/locale", async (r) => { await language.promise; await r.fulfill({ status: 503, json: {} }); });
+    await p.route("**/api/attachments?*", (r) => { uploads++; return r.fulfill({ json: {} }); });
+    p.on("dialog", async (d) => { notice = d.message(); await d.accept(); });
+  });
+  const box = page.locator("#w-attachments"), submit = box.locator("form .primary");
+  await box.getByRole("button", { name: "Add an attachment" }).click();
+  await box.locator('input[name="file"]').setInputFiles({ name: "sample.txt", mimeType: "text/plain", buffer: Buffer.from("Example") });
+  try {
+    await page.locator("#language").click();
+    await page.locator('#language-options [lang="es"]').click();
+    await page.locator('html[lang="es"] #language[aria-busy=true]').waitFor();
+    await Promise.all([page.waitForResponse((r) => r.url().includes("api/attachments?")), submit.click()]);
+    await assert.rejects(box.locator("form .primary:enabled").waitFor({ timeout: 350 }), { name: "TimeoutError" });
+    assert.ok(await submit.isDisabled());
+    const reloaded = page.waitForEvent("domcontentloaded");
+    language.resolve();
+    await reloaded;
+    assert.equal(uploads, 1);
+    assert.match(notice || "", /guardar el idioma/);
+  } finally { language.resolve(); }
 });
 
 test("tree and preview changes wait for the language download and account write", async (t) => {

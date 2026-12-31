@@ -1,8 +1,8 @@
 // Loading the tree, and what every page needs to know about the viewer: who they are, which tree, what they may do.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Account, Branch, Person, Tree } from "./types";
-import { detectedLanguage, initialLanguage, LanguageProvider, useStrings } from "./i18n";
-import { fallback, siteStrings, type SiteStrings } from "../../strings/index.ts";
+import { detectedLanguage, initialLanguage, LanguageProvider, loadLanguage, useStrings } from "./i18n";
+import { fallback, type SiteStrings } from "../../strings/index.ts";
 import type { Locale } from "../../strings/locale.ts";
 
 export class ApiError extends Error { status = 0; data: unknown = null; }
@@ -68,7 +68,7 @@ async function loadTree(update: (state: LoadState) => void, signal: AbortSignal)
   const account: Account | null = me.ok ? me.body : null;
   const locale = (account || me.status === 404) ? initialLanguage(account) : detected;
   // A missing translation chunk must not strand the viewer or overwrite their account preference.
-  strings = await siteStrings(locale).catch(() => fallback);
+  strings = await loadLanguage(locale).catch(() => fallback);
   const L = strings.common.load;
   if (!account && me.status !== 404) {
     const message = me.status === 403 ? L.notSignedIn : me.status >= 500 ? L.unavailable : L.serverAnswered(me.status);

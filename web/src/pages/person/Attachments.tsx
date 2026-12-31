@@ -154,7 +154,7 @@ export function Attachments() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || T.uploadError);
       if (result.proposal) { setKind(null); setAlso([]); setSent(true); }
-      else reloadPage();
+      else await reloadPage();
     } catch (e) {
       setError(e instanceof Error ? e.message : T.uploadError);
     } finally {
