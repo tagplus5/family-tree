@@ -192,12 +192,30 @@ test("a run that ends without results releases its to-do", async () => {
   assert.ok(events.some((e) => e.kind === "comment" && /without submitting/.test(e.data.text)));
 });
 
+test("agent limits and relative search validation use the requested interface language", async () => {
+  const request = (locale, data) => call("POST", "/api/agent/runs", { as: EDITOR, locale, body: { tree: "all", person: dead().id, ...data } });
+  for (const [options, pattern] of [[{ depth: 3 }, /глубин/i], [{ looking_for: "cousins" }, /допустим/i], [{ looking_for: "named" }, /родственник/i]]) {
+    const r = await request("ru", { kind: "relatives", ...options });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, pattern);
+  }
+  env.AI_DAILY_BUDGET_USD = "0";
+  try {
+    const r = await request("uk", {});
+    assert.equal(r.status, 429);
+    assert.match(r.data.error, /бюджет.*вичерпано/i);
+  } finally { delete env.AI_DAILY_BUDGET_USD; }
+});
+
 test("the daily run limit is enforced", async () => {
   const p = dead();
   let last;
   for (let i = 0; i < 6; i++) last = await call("POST", "/api/agent/runs", { as: EDITOR, body: { tree: "all", person: p.id } });
   assert.equal(last.status, 429);
   assert.match(last.data.error, /daily limit/);
+  const next = await call("POST", "/api/agent/runs", { as: EDITOR, locale: "es", body: { tree: "all", person: p.id } });
+  assert.equal(next.status, 429);
+  assert.match(next.data.error, /límite diario.*5/);
 });
 
 test("profiles: written for living relatives too; a living relative is named without dates; private views don't show them", async () => {

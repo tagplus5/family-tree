@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { useData } from "./data";
 import { PersonLink, branchColor } from "./lib";
+import { findingEventType } from "./tree";
 import { useLabels, useStrings } from "./i18n";
 
 export function StatusBadge({ status, note }: { status?: string; note?: string }) {
@@ -55,7 +56,11 @@ export function Finding({ f, here, children }: { f: any; here?: string; children
   const S = useStrings();
   const { FINDING_KINDS } = useLabels();
   const relations: Record<string, string> = S.research.agentRuns.relatives.relation;
-  const field = (f.kind === "new-person" && relations[f.field]) || S.common.fields[f.field] || S.common.eventTypes[f.field] || f.field;
+  const lookup = (labels: Record<string, string>, key: string) => Object.hasOwn(labels, key) ? labels[key] : undefined;
+  const field = (f.kind === "new-person" && lookup(relations, f.field))
+    || lookup(S.common.finding.fields, String(f.field).toLowerCase())
+    || lookup(S.common.eventTypes, findingEventType(f.field) || f.field)
+    || lookup(S.common.fields, f.field) || f.field;
   const res = f.resolution;
   const elsewhere = f.person !== here;
   return (

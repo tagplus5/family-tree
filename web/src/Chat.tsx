@@ -11,7 +11,7 @@ import { reloadPage, useStrings } from "./i18n";
 const POLL_MS = 1000;
 
 interface Change { id: number; status: string; summary: string; reason: string; sources?: { title?: string; url?: string }[]; ops: any[]; error?: string }
-interface Msg { role: "user" | "assistant" | "notice"; text?: string; notice?: "noReply" | "unreachable"; parts?: any[] }
+interface Msg { role: "user" | "assistant" | "notice"; text?: string; notice?: "noReply" | "unreachable" | "stopped" | "replyFailed"; parts?: any[] }
 interface State { messages: Msg[]; changes: Change[]; busy: boolean }
 const EMPTY: State = { messages: [], changes: [], busy: false };
 
@@ -197,7 +197,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
   state.messages.forEach((msg, i) => {
     if (msg.role === "user") items.push(<div key={i} className="chat-msg me"><Md text={msg.text || ""} D={D} /></div>);
     else if (msg.role === "notice") {
-      const notice = msg.notice === "noReply" ? T.noReply : msg.notice === "unreachable" ? T.unreachable(msg.text || "") : msg.text;
+      const notice = msg.notice === "unreachable" ? T.unreachable(msg.text || "") : msg.notice ? T[msg.notice] : msg.text;
       items.push(<div key={i} className="chat-note small muted">{notice}</div>);
     }
     else (msg.parts || []).forEach((p, j) => {

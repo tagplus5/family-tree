@@ -1,6 +1,10 @@
 // Small helpers for catalog entries that include values.
 import type { Locale } from "./locale.ts";
 
+export function usd(locale: Locale, amount: number): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(amount);
+}
+
 const plurals = new Map<Locale, Intl.PluralRules>();
 
 /** Counts are integers. Slavic catalogs supply the one, few and many forms. */

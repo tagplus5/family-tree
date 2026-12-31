@@ -2,6 +2,7 @@
 // Everything is a dashboard variable, never a "vars" block in wrangler.jsonc; defaults are deliberately conservative.
 // See docs/agents/operations.md → "Cloud research agents".
 import { now } from "../db.js";
+import { S } from "../messages.js";
 import { AGENTS, agentModel, costOf } from "./models.js";
 export { AGENTS, MODELS, agentModel, modelSpec, compactAt, costOf, modelInfo } from "./models.js";
 
@@ -45,15 +46,13 @@ export async function usageToday(env, { chat = false } = {}) {
     || { runs: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0 };
 }
 
-const money = (x) => "$" + (+x).toFixed(2);
-
 /** Throws BudgetError when today's spend (the assistant's own allowance with chat: true; with runs: true, also the
  *  run count) is used up. */
 export async function checkDaily(env, s = settings(env), { runs = false, chat = false } = {}) {
   const u = await usageToday(env, { chat });
   const limit = chat ? s.chatDailyUsd : s.dailyUsd;
-  if ((u.cost_usd || 0) >= limit) throw new BudgetError(`Today's AI budget${chat ? " for the assistant" : ""} (${money(limit)}) is used up. It resets at midnight UTC.`);
-  if (runs && u.runs >= s.maxRunsPerDay) throw new BudgetError(`The daily limit of ${s.maxRunsPerDay} agent runs is reached. It resets at midnight UTC.`);
+  if ((u.cost_usd || 0) >= limit) throw new BudgetError(S.api.agentRuns.budget(limit, chat));
+  if (runs && u.runs >= s.maxRunsPerDay) throw new BudgetError(S.api.agentRuns.runLimit(s.maxRunsPerDay));
   return u;
 }
 

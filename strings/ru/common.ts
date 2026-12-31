@@ -102,6 +102,7 @@ export const common = {
   unknown: "Неизвестно",
 
   finding: {
+    fields: { name: "имя", parents: "родители" },
     resolved: "закрыто",
     keptAsIs: "без изменений",
     confidence: (c: string) => `● ${c} уверенность`,
@@ -256,6 +257,9 @@ export const common = {
       person_history: "Просмотр истории изменений", propose_change: "Подготовка изменения",
     },
     heads: { pending: "Предложенное изменение", applied: "Применено", dismissed: "Отклонено", superseded: "Заменено новым черновиком", failed: "Не удалось применить", undone: "Отменено" },
+    /** Notices in the conversation when a reply was stopped or failed. */
+    stopped: "Остановлено.",
+    replyFailed: "Помощнику не удалось ответить. Повторите попытку. Если ошибка повторится, проверьте журналы Worker.",
     noReply: "Помощник не ответил. Попробуйте ещё раз чуть позже.",
     unreachable: (err: string) => `Не удалось связаться с помощником: ${err}`,
     cantApply: (err: string) => `Изменение пока нельзя применить: ${err}`,

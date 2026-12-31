@@ -80,10 +80,10 @@ export function client(worker, env) {
     const r = await upgrade(env, { dryRun: false, actor: "test" });
     if (!r.ok) throw new Error(`storage upgrade failed: ${JSON.stringify(r.mismatched)}`);
   };
-  return async (method, path, { as = "owner@example.test", body } = {}) => {
+  return async (method, path, { as = "owner@example.test", body, locale } = {}) => {
     await (ready = ready || prepare());
     const req = new Request(`https://tree.example.test${path}`, {
-      method, headers: { "X-Dev-Principal": as, ...(body ? { "Content-Type": "application/json" } : {}) },
+      method, headers: { "X-Dev-Principal": as, ...(locale ? { "X-UI-Locale": locale } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     const res = await worker.fetch(req, env, { waitUntil() {} });

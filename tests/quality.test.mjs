@@ -112,7 +112,9 @@ test("a dry run changes nothing until an editor applies it; then it's logged as 
   assert.deepEqual([fd.data.resolution.status, fd.data.resolution.by, fd.data.resolution.on_behalf_of], ["dismissed", "agent:data-quality", OWNER]);
   const ch = await env.DB.prepare("SELECT actor, actor_kind, on_behalf_of, via FROM changes WHERE entity_type = 'finding' AND entity_id = ? ORDER BY id DESC").bind(String(f.id)).first();
   assert.deepEqual([ch.actor, ch.actor_kind, ch.on_behalf_of, ch.via], ["agent:data-quality", "agent", OWNER, id]);
-  assert.equal((await call("POST", `/api/agent/runs/${id}/apply`, { as: OWNER })).status, 409, "only once");
+  const reapplied = await call("POST", `/api/agent/runs/${id}/apply`, { as: OWNER, locale: "uk" });
+  assert.equal(reapplied.status, 409, "only once");
+  assert.match(reapplied.data.error, /вже застосовано/);
 });
 
 test("outside a dry run decisions apply at once; items changed meanwhile are skipped; fixes become suggestions", async () => {
@@ -142,7 +144,9 @@ test("outside a dry run decisions apply at once; items changed meanwhile are ski
   assert.notEqual((await scopeOf()).bundle.people[f.person].events[0].note, "Example corrected note");
   assert.ok(await env.DB.prepare("SELECT 1 FROM todos WHERE task = 'Example follow-up' AND created_by = 'agent:data-quality'").first());
   await finish(id);
-  assert.equal((await call("POST", `/api/agent/runs/${id}/apply`, { as: EDITOR })).status, 409, "nothing waits in a live run");
+  const live = await call("POST", `/api/agent/runs/${id}/apply`, { as: EDITOR, locale: "es" });
+  assert.equal(live.status, 409, "nothing waits in a live run");
+  assert.match(live.data.error, /simulación/);
 });
 
 test("runs list shows the review with its report", async () => {

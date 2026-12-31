@@ -10,6 +10,7 @@
 // view keeps private are never attached to.
 import { J, now, audit, parse } from "../db.js";
 import { validateBatch } from "../research.js";
+import { S } from "../messages.js";
 import { applyOps, OpError } from "../ops.js";
 import { loadEditable } from "../store.js";
 import { personView } from "./tools.js";
@@ -46,11 +47,11 @@ const hasAny = (x) => !!(x && (String(x.date || "").trim() || String(x.place || 
 /** Validate the start form's options. */
 export function cleanOptions(d) {
   const looking_for = d.looking_for || "any";
-  if (!LOOKING_FOR.includes(looking_for)) throw new OpError(`looking_for must be one of ${LOOKING_FOR.join(", ")}`);
+  if (!LOOKING_FOR.includes(looking_for)) throw new OpError(S.api.agentRuns.relativesTarget(LOOKING_FOR));
   const named = String(d.named || "").trim().slice(0, 200);
-  if (looking_for === "named" && !named) throw new OpError("Say which relative you're looking for (e.g. a brother called Example).");
+  if (looking_for === "named" && !named) throw new OpError(S.api.agentRuns.relativesNamed);
   const depth = d.depth === undefined || d.depth === null || d.depth === "" ? 1 : +d.depth;
-  if (![1, 2].includes(depth)) throw new OpError("depth must be 1 or 2");
+  if (![1, 2].includes(depth)) throw new OpError(S.api.agentRuns.relativesDepth);
   return { looking_for, named: looking_for === "named" ? named : undefined, hints: String(d.hints || "").trim().slice(0, 1000) || undefined, depth };
 }
 

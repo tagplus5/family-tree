@@ -9,11 +9,11 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
-  for (const principal of ["editor", "chat", "pending", "apply", "undo", "upload"]) {
+  for (const principal of ["editor", "chat", "pending", "apply", "undo", "upload", "correct"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -75,6 +75,81 @@ test("event search follows the selected language on the same loaded tree", async
   assert.match(await results.innerText(), /Nacimiento/);
   await choose(page, "en");
   assert.equal(await results.innerText(), "");
+});
+
+function extendTree(change) {
+  return (page) => page.route(/\/api\/tree\?/, async (r) => {
+    const tree = await (await r.fetch()).json();
+    change(tree);
+    await r.fulfill({ json: tree });
+  });
+}
+
+test("search matches the labels seen on the page and highlights the original spelling", async (t) => {
+  const page = await open(t, "words", "en-US", "/search?q=Heimat&variants=0", extendTree((D) => {
+    D.people.I4.events.push({ type: "Heimat", value: "Sample" }, { type: "Residence", value: "Straße · Мар’яна" });
+  }));
+  const hits = page.locator("ol.search-hits").first();
+  const search = async (q) => {
+    await page.evaluate((q) => { location.hash = "#/search?q=" + encodeURIComponent(q) + "&variants=0"; }, `"${q}"`);
+    await hits.locator("mark").filter({ hasText: q.replace("'", "’") }).first().waitFor({ timeout: 2000 });
+  };
+  await search("Place of origin");
+  await choose(page, "ru");
+  await search("Проживание");
+  await search("Мар'яна");
+  assert.match(await hits.innerText(), /Straße · Мар’яна/);
+});
+
+test("place filters rebuild their alphabetical order after changing language", async (t) => {
+  const page = await open(t, "sort", "en-US", "/people", extendTree((D) => {
+    for (const [placeKey, place] of [["alpha", "Alfa"], ["beta", "Бета"]]) {
+      D.places[placeKey] = { name: place };
+      D.people.I4.events.push({ type: "Residence", place, placeKey });
+    }
+  }));
+  const labels = () => page.locator('#pf-pl option:is([value="alpha"],[value="beta"])').allTextContents();
+  assert.deepEqual(await labels(), ["Alfa", "Бета"]);
+  await page.locator("#pf-pl").selectOption("alpha");
+  await choose(page, "uk");
+  assert.deepEqual(await labels(), ["Бета", "Alfa"]);
+  assert.equal(await page.locator("#pf-pl").inputValue(), "alpha");
+});
+
+test("research findings translate known fields and preserve authored labels", async (t) => {
+  const page = await open(t, "fields", "ru", "/research/findings", extendTree((D) => {
+    for (const field of ["name", "parents", "Sample field"]) D.research.findings.push({
+      ...D.research.findings[0], id: field, field,
+    });
+  }));
+  const chips = await page.locator(".finding .f-head .chip").allTextContents();
+  for (const expected of ["Смерть", "Иммиграция", "имя", "родители", "Sample field"]) assert.ok(chips.includes(expected), JSON.stringify(chips));
+});
+
+test("changing a date in a translated form preserves the existing event type", async (t) => {
+  const page = await open(t, "correct", "en-US", "/person/I4");
+  await page.locator('[data-w="event"]').click();
+  const form = page.locator("#w-form"), fid = form.locator('select[name="fid"]');
+  const id = await fid.locator("option").filter({ hasText: "Death" }).first().getAttribute("value");
+  await fid.selectOption(id);
+  await form.locator('input[name="date"]').fill("1900");
+  await choose(page, "uk");
+  const pending = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/edit/preview");
+  await form.locator("button.primary").click();
+  const [op] = (await pending).postDataJSON().ops;
+  assert.equal(op.fid, id);
+  assert.deepEqual(op.set, { date: "1900" });
+  await page.locator('[data-w="event"]').click();
+  await fid.selectOption(id);
+  const type = form.locator('select[name="type"]');
+  assert.equal(await type.inputValue(), "Death");
+  await type.selectOption("Burial");
+  await choose(page, "es");
+  assert.equal(await type.inputValue(), "Burial");
+  const update = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/edit/preview");
+  await form.locator("button.primary").click();
+  const ops = (await update).postDataJSON().ops;
+  assert.deepEqual(ops.at(-1).set, { type: "Burial" });
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {
@@ -148,12 +223,14 @@ test("an open desktop chat leaves the language choices accessible and keeps its 
     await p.route("**/api/me", async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), ai: true } }));
     await p.route("**/api/chat/example?*", (r) => {
       loads++;
-      return r.fulfill({ json: { messages: [{ role: "user", text: "Earlier message" }], changes: [], busy: false } });
+      return r.fulfill({ json: { messages: [{ role: "user", text: "Earlier message" }, { role: "notice", notice: "stopped" }, { role: "notice", notice: "replyFailed" }], changes: [], busy: false } });
     });
   });
   await page.locator(".chat-fab").click();
   await page.locator(".chat-msg.me").waitFor();
   const draft = page.locator(".chat-form textarea");
+  const notices = page.locator(".chat-note");
+  assert.match((await notices.allTextContents()).join(" "), /Stopped.*couldn.t reply/);
   await draft.fill("Keep my draft");
   await page.locator("#language").press("Space");
   await page.keyboard.press("End");
@@ -166,6 +243,8 @@ test("an open desktop chat leaves the language choices accessible and keeps its 
   await saved;
   await page.locator('html[lang="es"] #language[aria-busy="false"]').waitFor();
   assert.equal(await draft.inputValue(), "Keep my draft");
+  assert.match((await notices.allTextContents()).join(" "), /Se detuvo.*no pudo responder/);
+  assert.equal(await page.locator(".chat-msg.me").innerText(), "Earlier message");
   assert.deepEqual({ visible, focused: await page.locator("#language:focus").count(), loads },
     { visible: true, focused: 1, loads: 1 });
 });

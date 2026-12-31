@@ -6,13 +6,14 @@ import { provenance } from "../../../../strings/en/provenance.ts";
 import { CitationFields, fillCitation, findingCitations, readCitation } from "../../ops";
 import { reloadPage, useLabels, useStrings } from "../../i18n";
 import { Finding, useWho } from "../../ui";
-import { EVENT_TYPE_FOR_FIELD, usePerson } from "./context";
+import { usePerson } from "./context";
+import { findingEventType } from "../../tree";
 import { VerifyForm } from "./LifeEvents";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
 
 export function targetFact(p: any, f: any) {
   if (f.fact) return (p.events || []).find((e: any) => e.fid === f.fact) || null;
-  const type = EVENT_TYPE_FOR_FIELD[String(f.field || "").toLowerCase()];
+  const type = findingEventType(f.field);
   return type ? (p.events || []).find((e: any) => e.type === type) || null : null;
 }
 
@@ -94,7 +95,7 @@ function FixForm({ f, target, cites, reason }: { f: any; target: any; cites: any
   const { D, editor } = useData();
   const { id, queue, setFix } = usePerson();
   const ref = useRef<HTMLFormElement>(null);
-  const type = (target && target.type) || EVENT_TYPE_FOR_FIELD[String(f.field || "").toLowerCase()] || "Event";
+  const type = (target && target.type) || findingEventType(f.field) || "Event";
   const isName = String(f.field || "").toLowerCase() === "name";
   useEffect(() => {
     const form = ref.current!;

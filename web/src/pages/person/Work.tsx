@@ -102,6 +102,8 @@ function EditForm({ kind }: { kind: string }) {
   const tmpN = useRef(0);
   const F = D.families;
   const facts = (p.events || []).filter((e: any) => e.fid);
+  const [eventId, setEventId] = useState("");
+  const eventType = facts.find((e: any) => e.fid === eventId)?.type;
   const factLabel = (e: any) => [S.common.eventTypes[e.type] || e.type, e.dateDisplay || e.date, e.place].filter(Boolean).join(" ");
   /** The picked existing person, or a new one (its person.create op comes first). */
   const personOrNew = (f: HTMLFormElement): { pid: string; ops: any[] } => {
@@ -120,8 +122,12 @@ function EditForm({ kind }: { kind: string }) {
   switch (kind) {
     case "event":
       fields = <>
-        <select name="fid" defaultValue=""><option value="">{T.form.newFact}</option>{facts.map((e: any) => <option key={e.fid} value={e.fid}>{T.form.correct} {factLabel(e)}</option>)}</select>
-        <select name="type">{EVENT_TYPES.map((t) => <option key={t} value={t}>{S.common.eventTypes[t] || t}</option>)}</select><input name="date" placeholder={T.form.date} /><input name="place" list="w-places" placeholder={T.form.place} title={T.form.placeHelp} /><input name="value" placeholder={T.form.detail} /><input name="note" placeholder={T.form.note} /><label className="small"><input type="checkbox" name="personal" /> {T.form.knowIt}</label><label className="small"><input type="checkbox" name="remove" /> {T.form.removeFact}</label>
+        <select name="fid" value={eventId} onChange={(e) => setEventId(e.target.value)}><option value="">{T.form.newFact}</option>{facts.map((e: any) => <option key={e.fid} value={e.fid}>{T.form.correct} {factLabel(e)}</option>)}</select>
+        <select key={eventId} name="type" defaultValue={eventType || "Birth"}>
+          {eventType && !EVENT_TYPES.includes(eventType) && <option value={eventType}>{S.common.eventTypes[eventType] || eventType}</option>}
+          {EVENT_TYPES.map((t) => <option key={t} value={t}>{S.common.eventTypes[t] || t}</option>)}
+        </select>
+        <input name="date" placeholder={T.form.date} /><input name="place" list="w-places" placeholder={T.form.place} title={T.form.placeHelp} /><input name="value" placeholder={T.form.detail} /><input name="note" placeholder={T.form.note} /><label className="small"><input type="checkbox" name="personal" /> {T.form.knowIt}</label><label className="small"><input type="checkbox" name="remove" /> {T.form.removeFact}</label>
       </>;
       submit = (f) => {
         const fid = val(f, "fid");
@@ -133,6 +139,7 @@ function EditForm({ kind }: { kind: string }) {
         // "I know this myself": the fact cites the editor's own knowledge (the server records who and when)
         const known = el(f, "personal")!.checked ? { personal: true } : null;
         if (fid) {
+          if (ev.type === eventType) delete ev.type;
           const set = Object.fromEntries(Object.entries(ev).filter(([, v]) => v));
           const ops: any[] = Object.keys(set).length ? [{ op: "event.update", entity: "person", id, fid, set }] : [];
           if (known) ops.push({ op: "citation.add", entity: "person", id, fid, citation: known });

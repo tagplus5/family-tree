@@ -1,6 +1,6 @@
 // User-facing text: api. See strings/index.ts for the conventions.
 // The messages the Worker's API returns ({ error } and validation lists); the site shows them as they are.
-import { count } from "../format.ts";
+import { count, usd } from "../format.ts";
 
 const oneOf = (field: string, allowed: readonly string[]): string => `Los valores admitidos para ${field} son ${allowed.join(", ")}`;
 
@@ -218,6 +218,7 @@ export const api = {
 
   /** Exports and imports (worker/index.js). */
   export: {
+    nonEmpty: "La base de datos ya contiene personas. Solo puedes importar datos en un árbol vacío.",
     editorsOnly: "Solo los editores y el propietario pueden exportar datos.",
     ownerWholeDatabase: "Solo el propietario puede exportar la base de datos completa.",
     gedcomxRequired: "Envía un documento GEDCOM X en formato JSON con el campo persons.",
@@ -272,6 +273,14 @@ export const api = {
 
   /** Cloud research runs, profiles, quality reviews, stories, library and relatives (worker/agent/routes.js). */
   agentRuns: {
+    budget: (limit: number, chat: boolean) => `Se ha agotado el presupuesto diario ${chat ? "del asistente" : "de IA"} (${usd("es", limit)}). Se renovará a medianoche UTC.`,
+    runLimit: (limit: number) => `Se ha alcanzado el límite diario de ejecuciones de agentes (${limit}). Se renovará a medianoche UTC.`,
+    dryRunOnly: "Solo se pueden aplicar las decisiones de una simulación.",
+    alreadyApplied: "Estas decisiones ya se han aplicado.",
+    reviewEditorsOnly: "Solo los editores pueden aplicar los resultados de una revisión.",
+    relativesTarget: (allowed: readonly string[]) => oneOf("looking_for", allowed),
+    relativesNamed: "Indica a qué familiar buscas.",
+    relativesDepth: "La profundidad de búsqueda debe ser 1 o 2.",
     editorsOnly: "Solo los editores pueden ejecutar agentes de investigación.",
     notSetUp: "Los agentes de investigación aún no están configurados. Inclúyelos en la compilación del Worker (npm run build:agents) y despliégalo. Consulta docs/agents/operations.md → Cloud research agents.",
     kindInvalid: "kind debe ser research, quality, story, library o relatives",
@@ -330,9 +339,6 @@ export const api = {
       imageOffset: "Las imágenes se leen completas. Usa el parámetro focus para examinar una zona concreta.",
       budget: "Se agotó el presupuesto diario de IA del asistente.",
     },
-    /** Notices in the conversation when a reply was stopped or failed. */
-    stopped: "Se detuvo la respuesta.",
-    replyFailed: "El asistente no pudo responder. Inténtalo de nuevo. Si el problema persiste, consulta los registros del Worker.",
   },
 
   /** Research batch validation (worker/research.js validateBatch); `at` is where in the batch, e.g. findings[0]. */

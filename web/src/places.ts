@@ -30,7 +30,7 @@ interface Built {
   kids: Record<string, string[]>;            // key → the places directly inside it, by name
   roots: string[];                           // places inside no other, by name
 }
-const cache = new WeakMap<object, Built>();
+const cache = new WeakMap<object, { locale: Locale; built: Built }>();
 
 function build(D: BTree, people: BPerson[], locale: Locale) {
   const { compare } = new Intl.Collator(locale);
@@ -114,11 +114,13 @@ export function rollup(b: Built, key: string) {
   return { visits, artifacts, people, from, to };
 }
 
-/** Every place on the map that something in this tree points at, by key (computed once per display tree). */
+/** Every place on the map that something in this tree points at, by key (sorted for the active language). */
 export function placeIndex(D: BTree, people: BPerson[], locale: Locale): Built {
-  let c = cache.get(D);
-  if (!c) cache.set(D, (c = build(D, people, locale)));
-  return c;
+  const cached = cache.get(D);
+  if (cached?.locale === locale) return cached.built;
+  const built = build(D, people, locale);
+  cache.set(D, { locale, built });
+  return built;
 }
 
 /** Distance in km between two points (haversine). */

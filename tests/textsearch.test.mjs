@@ -56,6 +56,18 @@ const tree = {
 const ix = buildIndex(tree);
 const ids = (q, o) => search(ix, q, o).map((h) => `${h.kind}:${h.id}`);
 
+test("search treats punctuation consistently in names, phrases and event descriptions", () => {
+  const name = "Мар’яна Соловей-Петренко";
+  const ix = buildIndex({ people: { I1: { id: "I1", name, notes: ["Від’їзд. Жан-Поль. Бар-мицва."] } } });
+  for (const q of [name, "Мар'яна", "Соловей-Петренко", "Від’їзд", '"Жан Поль"', "Бар-мицва"]) {
+    const hits = search(ix, q, { variants: false });
+    assert.equal(hits.length, 1, q);
+    assert.equal(hits[0].title, name);
+    assert.equal(hits[0].matches[0].how, "exact");
+  }
+  assert.equal(search(ix, "ловей", { variants: false }).length, 0);
+});
+
 test("names: accents ignored, alternate names, sound-alikes and close spellings, each labelled", () => {
   assert.deepEqual(ids("novak", { kinds: ["person"] }).sort(), ["person:I2", "person:I3"]);
   assert.deepEqual(ids("hartly", { kinds: ["person"] }), ["person:I1"]); // an alternate name, exactly

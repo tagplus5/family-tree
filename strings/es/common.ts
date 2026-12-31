@@ -107,6 +107,7 @@ export const common = {
   unknown: "Sin identificar",
 
   finding: {
+    fields: { name: "nombre", parents: "padres" },
     resolved: "resuelto",
     keptAsIs: "sin cambios",
     confidence: (c: string) => `● confianza ${c}`,
@@ -261,6 +262,9 @@ export const common = {
       person_history: "Consulta del historial de", propose_change: "Borrador de un cambio",
     },
     heads: { pending: "Cambio propuesto", applied: "Aplicado", dismissed: "Descartado", superseded: "Sustituido por un borrador más reciente", failed: "No se pudo aplicar", undone: "Deshecho" },
+    /** Notices in the conversation when a reply was stopped or failed. */
+    stopped: "Se detuvo la respuesta.",
+    replyFailed: "El asistente no pudo responder. Inténtalo de nuevo. Si el problema persiste, consulta los registros del Worker.",
     noReply: "El asistente no respondió. Vuelve a intentarlo en un momento.",
     unreachable: (err: string) => `No se ha podido contactar con el asistente: ${err}`,
     cantApply: (err: string) => `Este cambio no se puede aplicar tal como está: ${err}`,
