@@ -25,6 +25,8 @@ export const api = {
 
   /** Signing in and who may see what (worker/auth.js, worker/index.js, worker/audit.js). */
   auth: {
+    invalidLocale: "Choose a supported language.",
+    localeForbidden: "Only members can save their language.",
     accessNotConfigured: "Cloudflare Access is not configured (set ACCESS_TEAM_DOMAIN and ACCESS_AUD). Refusing to serve family data.",
     notSignedIn: "Not signed in through Cloudflare Access.",
     invalidToken: (detail: string) => `Invalid Access token: ${detail}`,

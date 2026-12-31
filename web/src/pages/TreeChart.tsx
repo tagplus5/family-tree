@@ -91,12 +91,13 @@ function chartLayout(D: BTree, root: string, mode: "anc" | "desc", gens: number)
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /** Pan (drag), zoom (wheel, pinch, buttons), fit on load and resize; a click on anything with data-id calls onPick. */
-function usePanZoom(bbox: { w: number; h: number }, onPick: PickPerson, active: boolean) {
+function usePanZoom(bbox: { w: number; h: number }, onPick: PickPerson, active: boolean, viewKey: string) {
   const canvasRef = useRef<HTMLDivElement>(null), gRef = useRef<SVGGElement>(null), zoomRef = useRef<HTMLDivElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
   const ctl = useRef<{ fit(): void; zoom(f: number): void } | null>(null);
   const pick = useRef(onPick);
   pick.current = onPick;
+  // A translation redraws labels and creates a fresh bbox object without changing the layout.
   useEffect(() => {
     if (!active) return;
     const canvas = canvasRef.current!, g = gRef.current!, zoomEl = zoomRef.current!;
@@ -189,7 +190,7 @@ function usePanZoom(bbox: { w: number; h: number }, onPick: PickPerson, active: 
       canvas.classList.remove("dragging");
       ctl.current = null;
     };
-  }, [bbox, active]);
+  }, [bbox.w, bbox.h, active, viewKey]);
   return { canvasRef, gRef, zoomRef, legendRef, ctl };
 }
 
@@ -395,8 +396,7 @@ export function TreeChart() {
     }
     return null;
   }, [view, D, R, root, mode, gens, branches, P]);
-  const bbox = useMemo(() => drawn ? drawn.bbox : { w: 1, h: 1 }, [drawn]);
-  const { canvasRef, gRef, zoomRef, legendRef, ctl } = usePanZoom(bbox, pick, !!drawn);
+  const { canvasRef, gRef, zoomRef, legendRef, ctl } = usePanZoom(drawn?.bbox ?? { w: 1, h: 1 }, pick, !!drawn, `${root}:${view}:${mode}:${gens}`);
   const changeView = (v: View, m: string, g: number) => navigate(href(root, v, m, g)
     + (selected ? `&person=${encodeURIComponent(selected)}` : ""));
 

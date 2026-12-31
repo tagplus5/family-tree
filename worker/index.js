@@ -2,6 +2,7 @@
  * Family-tree Worker. The database is the source of truth (docs/design/source-of-truth.md).
  *
  *   GET  /api/me                         who you are, which trees you can see, your role in each
+ *   PUT  /api/me/locale                  save the signed-in viewer's interface language
  *   GET  /api/tree?tree=ID               the tree, derived from raw rows and scoped to your grant + view
  *   GET  /api/todos?tree=&status=&assignee=me|unassigned|<principal>&person=
  *   POST /api/todos                      {person?, task, where?, priority?, assignee?}
@@ -29,7 +30,7 @@
  * filtered per tree and view in worker/scope.js before it leaves the Worker.
  */
 import { listHiddenStories } from "./hidden-stories.js";
-import { identify, resolveAccess, grantFor, can } from "./auth.js";
+import { identify, resolveAccess, configuredOwners, grantFor, can } from "./auth.js";
 import { HttpError, fail, json } from "./http.js";
 import { scopeFor, fullBundle, canReadDisclosure } from "./bundle.js";
 import * as Agent from "./agent/routes.js";
@@ -56,6 +57,7 @@ import { stripImageMetadata } from "./image-meta.js";
 import { documentType, FILE_LIMIT, REPORT_LIMIT } from "./documents.ts";
 import { isUploadPath, handleUpload } from "./upload-slots.js";
 import { S } from "../strings/index.ts";
+import { isLocale } from "../strings/locale.ts";
 
 const TODO_STATUSES = ["open", "in_progress", "needs_review", "done", "wont_do"];
 const PRIORITY = ["high", "medium", "low"];
@@ -122,6 +124,7 @@ async function route(c) {
   const p = url.pathname.replace(/\/+$/, "");
   let r;
   if (p === "/api/me" && m === "GET") return me(c);
+  if (p === "/api/me/locale" && m === "PUT") return setLocale(c);
   if (p === "/api/tree" && m === "GET") {
     const g = grantOrFail(c), pv = c.url.searchParams.get("preview_view");
     if (pv && !c.access.isOwner) fail(403, S.api.auth.ownerOnlyPreview);
@@ -200,11 +203,31 @@ async function me(c) {
   const a = c.access;
   return json({
     principal: a.principal, kind: a.kind, displayName: a.displayName, isOwner: a.isOwner, personId: a.personId,
+    uiLocale: a.uiLocale,
     trees: a.grants.map((g) => ({ id: g.tree_id, name: g.tree_name, role: g.role, view: g.view_id })),
     sourceOfTruth: await meta(c.env, "source_of_truth"),
     ai: Agent.enabled(c.env), // research runs and AI profiles are available
     aiSearch: AiSearch.enabled(c.env), // meaning-based search (worker/ai-search.js)
   });
+}
+
+async function setLocale(c) {
+  const { principal, kind, grants } = c.access;
+  if (kind !== "person" || !grants.length) fail(403, S.api.auth.localeForbidden);
+  const d = await body(c);
+  if (!isLocale(d.locale) || Object.keys(d).length !== 1) fail(400, S.api.auth.invalidLocale);
+  // Compare inside the same transaction as the write. Concurrent pins must produce only one audit row.
+  const at = now();
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO changes (at, actor, actor_kind, entity_type, entity_id, op)
+      SELECT ?, ?, ?, 'member', ?, 'set-locale'
+      WHERE NOT EXISTS (SELECT 1 FROM members WHERE principal = ? AND ui_locale = ?)`)
+      .bind(at, principal, kind, principal, principal, d.locale),
+    c.env.DB.prepare(`INSERT INTO members (principal, created_at, ui_locale) VALUES (?, ?, ?)
+      ON CONFLICT(principal) DO UPDATE SET ui_locale = excluded.ui_locale
+      WHERE members.ui_locale IS NOT excluded.ui_locale`).bind(principal, at, d.locale),
+  ]);
+  return json({ uiLocale: d.locale });
 }
 
 // ---------------------------------------------------------------- to-dos
@@ -1014,7 +1037,11 @@ async function linkMe(c) {
 async function admin(c) {
   if (!can.admin(c.access)) fail(403, S.api.auth.ownerOnly);
   const q = (s) => c.env.DB.prepare(s).all().then((r) => r.results);
-  const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"), q("SELECT * FROM members"), q("SELECT * FROM grants")]);
+  const [trees, views, members, grants] = await Promise.all([q("SELECT * FROM trees"), q("SELECT * FROM views"),
+    q("SELECT principal, kind, display_name, person_id, is_owner, created_at, invited_by FROM members"), q("SELECT * FROM grants")]);
+  // A preference can create the first member row for an owner configured outside the database.
+  const owners = configuredOwners(c.env);
+  for (const member of members) if (member.kind === "person" && owners.has(member.principal)) member.is_owner = 1;
   return json({
     trees: trees.map((t) => ({ ...t, definition: parse(t.definition, {}) })),
     views: views.map((v) => ({ ...v, filter: parse(v.filter, {}) })), members, grants,

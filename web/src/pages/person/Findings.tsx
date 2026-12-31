@@ -2,10 +2,11 @@
 // change, fix it in the tree (citing the finding's sources), keep the tree as is, reopen, or discuss.
 import { useEffect, useRef } from "react";
 import { useData } from "../../data";
+import { reloadPage } from "../../i18n";
 import { CitationFields, fillCitation, findingCitations, readCitation } from "../../ops";
 import { ago } from "../../tree";
 import { Finding, useWho } from "../../ui";
-import { EVENT_TYPE_FOR_FIELD, reloadPage, usePerson } from "./context";
+import { EVENT_TYPE_FOR_FIELD, usePerson } from "./context";
 import { VerifyForm } from "./LifeEvents";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
 import { S } from "../../../../strings/index.ts";

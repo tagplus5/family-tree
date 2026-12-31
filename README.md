@@ -20,6 +20,12 @@
 - **AI that helps without inventing.** There are optional research agents, a page assistant, and an MCP server so relatives can use the tree from their own AI clients. They work through the same permissions as people do, and their work goes to review rather than straight into the tree.
 - **Your data stays yours.** It lives in your D1 database and R2 bucket. You can export it as GEDCOM 5.5.1, GEDCOM X or JSON at any time.
 
+## Interface language
+
+Use the language button beside the theme button in the header to choose English, Russian, Ukrainian or Spanish. Switching changes the shared header and loading messages in place, keeping the open tree, filters and unsaved edits. Names, stories, notes and source text stay as written.
+
+Until you choose a language, the site uses the first supported language in your browser’s preference list, including regional variants such as `es-MX`. It falls back to English. Choosing a language, even the one already shown, saves it to your account for every tree and device. The standalone preview from `tools/serve.py` has no accounts and remembers the choice only in that browser.
+
 ## A closer look
 
 | | |
@@ -92,6 +98,8 @@ The file formats are in [docs/data-format.md](docs/data-format.md). Photos go in
 ### By hand
 
 Prefer the command line, or want to deploy from the original repository? [docs/agents/operations.md](docs/agents/operations.md) covers manual setup with `wrangler.local.jsonc`, automatic deploys with Workers Builds, migrations, invites, backups and restore.
+
+When upgrading an existing installation, apply the pending D1 migrations through [the usual deployment process](docs/agents/operations.md#deploy-to-cloudflare-button) before serving the new Worker. [Migration 0016](migrations/0016_member_locale.sql) adds a nullable `members.ui_locale` column. Existing members start with browser detection. No tree import is needed.
 
 ### What it costs
 

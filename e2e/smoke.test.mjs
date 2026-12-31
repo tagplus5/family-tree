@@ -18,7 +18,7 @@ let srv, browser, page, errors = [];
 before(async () => {
   srv = await startDevServer({ port: 0, site: SITE, quiet: true });
   browser = await chromium.launch();
-  page = await browser.newPage();
+  page = await browser.newPage({ locale: "en-US" });
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|tile|leaflet|unpkg|fonts\.g/i.test(m.text())) errors.push(`console: ${m.text()}`); });
   await page.goto(`${srv.url}/#/`);
@@ -195,7 +195,7 @@ test("dragging and pinching a person in the tree does not open a profile", async
 });
 
 test("tree profiles respect names-only and hidden viewer settings", async () => {
-  const preview = await browser.newPage();
+  const preview = await browser.newPage({ locale: "en-US" });
   try {
     for (const living of ["names-only", "hidden"]) {
       const result = await page.request.put(`${srv.url}/api/admin/views/${living}`, { data: { name: living, filter: { living } } });
@@ -496,7 +496,7 @@ test("MCP cards render in a sandbox and open a record in the selected tree", asy
   const uri = tools.tools.find((t) => t.name === "get_person")._meta.ui.resourceUri;
   const resource = await mcp("resources/read", { uri });
   const result = await mcp("tools/call", { name: "get_person", arguments: { tree: "mcp-test", id: "I4" } });
-  const preview = await browser.newPage();
+  const preview = await browser.newPage({ locale: "en-US" });
   try {
     await preview.goto(srv.url);
     await preview.evaluate(({ html, result }) => {
@@ -528,7 +528,7 @@ test("MCP cards cope with hosts that don't follow the happy path", async () => {
   const tools = await rpcCall("tools/list", {});
   const html = (await rpcCall("resources/read", { uri: tools.tools.find((t) => t.name === "get_person")._meta.ui.resourceUri })).contents[0].text;
   const result = await rpcCall("tools/call", { name: "get_person", arguments: { id: "I4" } });
-  const preview = await browser.newPage();
+  const preview = await browser.newPage({ locale: "en-US" });
   try {
     await preview.goto(srv.url);
     await preview.evaluate(({ html, result }) => {

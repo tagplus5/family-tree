@@ -1,12 +1,4 @@
-// Every piece of user-facing text in the app, in one place: labels, buttons, headings, help text, confirmations,
-// empty states (the site, web/src) and the messages the Worker's API returns (worker/). Components and handlers read
-// S.<area>.<key>; text that includes values is a function (S.queue.itemsLeftOut(3)), so a typo'd key or a missing
-// argument fails the typecheck. Not here: agents' prompts (worker/agent, agents/), data-check messages that
-// tools/build.py mirrors (worker/derive.js), and the tree's own data.
-//
-// The Worker imports this file too: keep it to erasable TypeScript (types and `as const`, no enums or namespaces) so
-// Node runs it directly in the tests and wrangler bundles it as is. `npm run check:strings` finds text that should
-// be here but isn't.
+// Static English messages for pages and Worker handlers without a language context.
 import { common } from "./en/common.ts";
 import { browse } from "./en/browse.ts";
 import { person } from "./en/person.ts";
@@ -18,3 +10,23 @@ import { places } from "./en/places.ts";
 export const S = { common, browse, person, research, admin, api, places } as const;
 export type Strings = typeof S;
 export { plural, list } from "./format.ts";
+
+// The shared frame is loaded in the active language, with English available offline.
+import * as english from "./en/site.ts";
+import type { Locale, Localized } from "./locale.ts";
+
+type Catalog = { common: Localized<Pick<typeof english.common, "nav" | "shell" | "site" | "pageTitle" | "load" | "branches" | "chat">> };
+export type SiteStrings = Catalog & { locale: Locale };
+
+const loaders: Record<Exclude<Locale, "en">, () => Promise<Catalog>> = {
+  ru: () => import("./ru/site.ts"),
+  uk: () => import("./uk/site.ts"),
+  es: () => import("./es/site.ts"),
+};
+
+export const fallback: SiteStrings = { ...english, locale: "en" };
+
+export async function siteStrings(locale: Locale): Promise<SiteStrings> {
+  if (locale === "en") return fallback;
+  return { ...await loaders[locale](), locale };
+}
