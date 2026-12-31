@@ -99,6 +99,7 @@ export const common = {
   },
   who: { none: "—", me: "me", agent: (name: string) => "🤖 " + name },
   ago: { today: "today", yesterday: "yesterday", days: (n: number) => `${plural(n, "day", "days")} ago` },
+  emptyTree: "No people are visible in this view.",
   homeFallback: "the home person",
   years: { born: (year: number | string) => `b. ${year}`, living: "Living" },
   unknown: "Unknown",

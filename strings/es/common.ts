@@ -102,6 +102,7 @@ export const common = {
   },
   who: { none: "—", me: "yo", agent: (name: string) => "🤖 " + name },
   ago: { today: "hoy", yesterday: "ayer", days: (n: number) => `hace ${count("es", n, "día", "días")}` },
+  emptyTree: "No hay perfiles visibles en esta vista.",
   homeFallback: "la persona de referencia",
   years: { born: (year: number | string) => `n. ${year}`, living: "Con vida" },
   unknown: "Sin identificar",

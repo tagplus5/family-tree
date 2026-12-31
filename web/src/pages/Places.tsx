@@ -40,7 +40,7 @@ export function Places() {
     setParams(ps, { replace: true });
   };
   const sel = get("place"), q = get("q"), branch = get("branch"), direct = get("direct") === "1", tab = get("tab") === "unplaced" ? "unplaced" : get("tab") === "tree" ? "tree" : "places";
-  const fix = get("fix"), inKey = get("in");
+  const fix = live ? get("fix") : "", inKey = get("in");
   const [journeys, setJourneys] = useState(false);
   const [grouped, setGrouped] = useState(true);
   const [zoom, setZoom] = useState(3);
@@ -371,7 +371,7 @@ function Unplaced({ fix, setFix, live }: { fix: string; setFix: (t: string | nul
               <span className="pl-meta">{T.unplacedCounts(u.people.length, u.visits.length)}: {u.people.slice(0, 3).map((id, i) => <span key={id}>{i > 0 && ", "}<PersonLink id={id} /></span>)}{u.people.length > 3 ? "…" : ""}</span>
               {live && fix !== u.text && <button className="btn sm" onClick={() => setFix(u.text)}>{T.putOnMap}</button>}
             </div>
-            {fix === u.text && <PlaceForm texts={[u.text]} onCancel={() => setFix(null)} />}
+            {live && fix === u.text && <PlaceForm texts={[u.text]} onCancel={() => setFix(null)} />}
           </li>
         ))}
       </ul>

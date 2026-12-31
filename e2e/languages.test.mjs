@@ -262,6 +262,24 @@ test("a sibling path and connection count agree in a view with both parents hidd
   assert.equal(await graph.locator('a[href="#/person/I2"], a[href="#/person/I3"]').count(), 0);
 });
 
+test("an empty view keeps the header, language switch and preview exit usable on the home page and tree", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO members (principal, is_owner, created_at) VALUES ('empty-view@example.test',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('empty','Empty','{"branches":["unlisted"]}');`);
+  const page = await open(t, "empty-view", "en", "/", (p) => p.addInitScript(() => {
+    if (location.hash === "#/") sessionStorage.setItem("previewView", "empty");
+  }));
+  assert.doesNotMatch(await page.locator("main").innerText(), /Infinity|NaN/);
+  assert.equal(await page.locator('a[href*="undefined"]').count(), 0);
+  assert.match(await page.locator("main").innerText(), /No people are visible/);
+  await page.goto(srv.url + "/#/tree/I1");
+  await choose(page, "uk");
+  assert.match(await page.locator("main").innerText(), /немає видимих профілів/i);
+  await page.locator(".preview-bar button").click();
+  await page.locator(".tree-stage").waitFor();
+  assert.equal(await lang(page), "uk");
+});
+
 test("a limited preview only reads the selected view while the owner switches languages and pages", async (t) => {
   srv.env.DB.exec(`
     INSERT INTO members (principal, is_owner, created_at) VALUES ('view-only@example.test',1,'2024-01-01');
@@ -269,6 +287,7 @@ test("a limited preview only reads the selected view while the owner switches la
   const reads = [];
   const page = await open(t, "view-only", "es", "/person/I4", async (p) => {
     await p.clock.install();
+    await extendTree((D) => D.people.I4.events.push({ type: "Residence", place: "Example Place" }))(p);
     await p.addInitScript(() => {
       if (location.hash === "#/person/I4") sessionStorage.setItem("previewView", "no-research");
     });
@@ -291,8 +310,11 @@ test("a limited preview only reads the selected view while the owner switches la
   await page.locator("#search-all").waitFor();
   await page.clock.fastForward(1000);
   await choose(page, "ru");
+  await page.goto(srv.url + "/#/places?tab=unplaced&fix=Example%20Place");
+  await page.locator(".unplaced .pl-name").filter({ hasText: "Example Place" }).waitFor();
+  assert.equal(await page.locator(".place-form").count(), 0);
   await page.goto(srv.url + "/#/admin");
-  await page.locator("#search-all").waitFor({ state: "detached" });
+  await page.locator(".unplaced").waitFor({ state: "detached" });
   await page.locator(".preview-bar").waitFor();
   assert.deepEqual(reads, []);
   assert.equal(controls + liveTasks, 0);

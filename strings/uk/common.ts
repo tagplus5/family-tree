@@ -97,6 +97,7 @@ export const common = {
   },
   who: { none: "—", me: "я", agent: (name: string) => "🤖 " + name },
   ago: { today: "сьогодні", yesterday: "учора", days: (n: number) => `${count("uk", n, "день", "дні", "днів")} тому` },
+  emptyTree: "У цьому режимі перегляду немає видимих профілів.",
   homeFallback: "початковий профіль",
   years: { born: (year: number | string) => `нар. ${year}`, living: "Живе" },
   unknown: "Невідомо",
