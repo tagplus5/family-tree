@@ -62,6 +62,14 @@ test("family graph: half-siblings are drawn, linked to the parent they share", (
   assert.deepEqual(g.edges.filter((e) => e.b === "A"), [{ a: "PAT", b: "A", kind: "pc" }]);
 });
 
+test("a highlighted path can cross a family without a visible parent when siblings are collapsed", () => {
+  const D = tree({ F1: [null, null, ["A", "B"]], F2: ["B", null, ["C"]] });
+  const g = familyLayout(D, rels(D), "A", { up: 0, down: 0, sibs: false }, new Set(["A", "B", "C"]));
+  assert.deepEqual([...g.placed], ["A", "B", "C"]);
+  assert.equal(g.pos.get("A").y, g.pos.get("B").y);
+  assert.ok(g.pos.get("C").y > g.pos.get("B").y);
+});
+
 test("story links become their text, whatever the kind of id, before an excerpt is cut", () => {
   const names = (id) => ({ I5: "Ann Example" })[id];
   const body = "a son was born to [[NIabc123|Pat Example]] and [[I5]].\n\nMore.";

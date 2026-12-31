@@ -139,7 +139,7 @@ export const person = {
     recorded: (who: string) => `${who} recorded`,
     found: (n: number, of: number, who: string) => `${n} of ${of} ${who}`,
     connected: (n: number, of: number) => `Connected to ${n} of ${of} other people in this tree`,
-    notLinked: (n: number, name: string) => `(${n} aren't linked to ${name} by any parent, child or spouse link)`,
+    notLinked: (n: number, name: string) => `(${n} with no visible family link to ${name})`,
     generationsUp: "Generations up",
     down: "down",
     siblings: "siblings",

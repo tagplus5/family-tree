@@ -244,6 +244,24 @@ test("owner preview never restores a hidden relationship when switching language
   assert.equal(await page.locator("#w-rel-show").count(), 0);
 });
 
+test("a sibling path and connection count agree in a view with both parents hidden", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO members (principal, person_id, is_owner, created_at) VALUES ('sibling@example.test','I1',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('siblings','Siblings','{"exclude_people":["I2","I3"]}');`);
+  const page = await open(t, "sibling", "en", "/person/I16", (p) =>
+    p.addInitScript(() => sessionStorage.setItem("previewView", "siblings")));
+  const graph = page.locator("#w-graph");
+  assert.match(await page.locator("#w-rel-out p").first().innerText(), /sister/);
+  assert.match(await graph.locator(".graph-stats").innerText(), /Connected to 1 of/);
+  await graph.locator('[data-k="sibs"]').uncheck();
+  await page.locator("#w-rel-show").click();
+  await choose(page, "es");
+  assert.match(await page.locator("#w-rel-out").innerText(), /hermana/);
+  assert.equal(await graph.locator(".g-node.on").count(), 2);
+  assert.equal(await graph.locator(".g-sibling.on").count(), 1);
+  assert.equal(await graph.locator('a[href="#/person/I2"], a[href="#/person/I3"]').count(), 0);
+});
+
 test("a limited preview only reads the selected view while the owner switches languages and pages", async (t) => {
   srv.env.DB.exec(`
     INSERT INTO members (principal, is_owner, created_at) VALUES ('view-only@example.test',1,'2024-01-01');

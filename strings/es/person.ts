@@ -140,7 +140,7 @@ export const person = {
     recorded: (who: string) => `${who} registrados`,
     found: (n: number, of: number, who: string) => `${who}: ${n} de ${of}`,
     connected: (n: number, of: number) => `Conexiones con otras personas del árbol: ${n.toLocaleString("es")} de ${of.toLocaleString("es")}`,
-    notLinked: (n: number, name: string) => `(${count("es", n, "persona sin vínculo", "personas sin vínculo")} con ${name} por vía de padres, hijos o cónyuges)`,
+    notLinked: (n: number, name: string) => `(${count("es", n, "persona sin vínculo visible", "personas sin vínculo visible")} con ${name})`,
     generationsUp: "Generaciones hacia arriba",
     down: "hacia abajo",
     siblings: "hermanos",

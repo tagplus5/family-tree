@@ -140,7 +140,7 @@ export const person = {
     recorded: (who: string) => `В дереве указаны ${who}`,
     found: (n: number, of: number, who: string) => `${who} — ${n} из ${of}`,
     connected: (n: number, of: number) => `Связей с другими людьми в дереве — ${n.toLocaleString("ru")} из ${of.toLocaleString("ru")}`,
-    notLinked: (n: number, name: string) => `(без связи с профилем «${name}» через родителей, детей или супругов — ${count("ru", n, "человек", "человека", "человек")})`,
+    notLinked: (n: number, name: string) => `(без видимой связи с профилем «${name}» — ${count("ru", n, "человек", "человека", "человек")})`,
     generationsUp: "Поколений вверх",
     down: "вниз",
     siblings: "братья и сёстры",

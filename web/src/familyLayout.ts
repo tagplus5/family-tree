@@ -45,8 +45,9 @@ export function familyLayout(D: Tree, R: Rels, id: string, view: { up: number; d
     changed = false;
     for (const x of extra) {
       if (placed.has(x) || !P[x]) continue;
-      const pa = R.parents(x).find((y) => genOf.has(y)), ch = R.children(x).find((y) => genOf.has(y)), sp = R.spouses(x).find((y) => genOf.has(y));
-      const g = pa ? genOf.get(pa)! + 1 : ch ? genOf.get(ch)! - 1 : sp ? genOf.get(sp)! : null;
+      const pa = R.parents(x).find((y) => genOf.has(y)), ch = R.children(x).find((y) => genOf.has(y));
+      const peer = R.spouses(x).find((y) => genOf.has(y)) ?? R.siblings(x).find((y) => genOf.has(y));
+      const g = pa ? genOf.get(pa)! + 1 : ch ? genOf.get(ch)! - 1 : peer ? genOf.get(peer) : null;
       if (g == null) continue;
       put(g, [x]); genOf.set(x, g); changed = true;
     }

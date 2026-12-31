@@ -23,7 +23,7 @@ function loadView() {
 function Insights({ id }: { id: string }) {
   const T = useStrings().person.graph;
   const { D } = useData();
-  const { parents, children, spouses } = rels(D);
+  const { parents } = rels(D);
   const P = D.people;
   const gens: { g: number; found: number; possible: number }[] = [];
   let row = [id];
@@ -32,14 +32,23 @@ function Insights({ id }: { id: string }) {
     gens.push({ g, found: new Set(row).size, possible: 2 ** g });
     if (!row.length) break;
   }
-  const seen = new Set([id]), q = [id];
-  while (q.length) { const x = q.shift()!; for (const y of [...parents(x), ...children(x), ...spouses(x)]) if (!seen.has(y)) { seen.add(y); q.push(y); } }
-  const total = Object.values(P).filter((p) => !isUnknown(p)).length;
+  // Visit each visible family once, including siblings whose parents are not in the view.
+  const seen = new Set([id]), families = new Set<string>();
+  for (const x of seen) {
+    for (const fid of [...P[x].famc, ...P[x].fams]) {
+      const f = D.families[fid];
+      if (!f || families.has(fid)) continue;
+      families.add(fid);
+      for (const y of [f.husband, f.wife, ...f.children]) if (y && P[y]) seen.add(y);
+    }
+  }
+  const others = Object.values(P).filter((p) => p.id !== id && !isUnknown(p));
+  const total = others.length, linked = others.filter((p) => seen.has(p.id)).length;
   const names = T.ancestors;
   return (
     <p className="small graph-stats">
       {gens.filter((x) => x.possible).map((x, i) => <Fragment key={x.g}>{i > 0 && " · "}<span title={T.recorded(names[x.g - 1])}>{T.found(x.found, x.possible, names[x.g - 1])}</span></Fragment>)/* the " · " stays outside the no-wrap spans, so the line can break there */}<br />
-      {T.connected(seen.size - 1, total - 1)}{seen.size < total && <> <span className="muted">{T.notLinked(total - seen.size, P[id].given || P[id].name)}</span></>}.
+      {T.connected(linked, total)}{linked < total && <> <span className="muted">{T.notLinked(total - linked, P[id].given || P[id].name)}</span></>}.
     </p>
   );
 }
@@ -97,6 +106,12 @@ export function Graph() {
             const A = pos.get(e.a)!, B = pos.get(e.b)!, on = pathEdges.has(edgeKey(e.a, e.b));
             const k = `${e.kind}-${e.a}-${e.b}`;
             return <path key={k} className={`g-edge g-${e.kind}${on ? " on" : ""}`} d={edgePath(A, B, e.kind)} />;
+          })}
+          {path?.steps?.map(({ from, to, rel }: { from: string; to: string; rel: string }) => {
+            if (!["brother", "sister", "sibling"].includes(rel)) return null;
+            const a = pos.get(from), b = pos.get(to);
+            if (!a || !b || a.y !== b.y) return null;
+            return <path key={edgeKey(from, to)} className="g-edge g-sibling on" d={`M${a.x + W / 2},${a.y}v-6H${b.x + W / 2}v6`} />;
           })}
           {[...placed].map((x) => {
             const p: any = P[x], { x: nx, y: ny } = pos.get(x)!;
