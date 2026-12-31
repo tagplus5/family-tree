@@ -67,7 +67,7 @@ export function FindingWithActions({ f }: { f: any }) {
       if ((f.proposed_ops || []).length) btns.push(["apply", T.actions.apply, true]);
       if (["correction", "data-error", "conflict", "new-fact"].includes(f.kind)) btns.push(["fix", f.kind === "new-fact" ? T.actions.addToTree : T.actions.fixInTree, !(f.proposed_ops || []).length]);
       if (showNotes && f.kind === "conflict" && target) btns.push(["dispute", T.actions.dispute, false]);
-      if (editor) btns.push(["keep", f.kind === "confirmed" ? T.actions.done : T.actions.keep, false]);
+      if (editor && showNotes) btns.push(["keep", f.kind === "confirmed" ? T.actions.done : T.actions.keep, false]);
     }
     if (showNotes) btns.push(["discuss", T.actions.discuss, false]);
   }
@@ -78,7 +78,7 @@ export function FindingWithActions({ f }: { f: any }) {
         {res ? <>
           <span className={`badge st-${res.status === "resolved" ? "verified" : "unverified"}`}>{res.status === "resolved" ? T.resolved : T.keptAsIs}</span>{" "}
           <span className="small muted">{T.by} {who(res.by)} {ago(res.at)}{res.note ? `: ${res.note}` : ""}{res.proposal ? T.suggestionRef(res.proposal) : ""}</span>
-          {editor && <> <button className="linklike" data-a="reopen" onClick={() => act("reopen")}>{T.reopen}</button></>}
+          {editor && showNotes && <> <button className="linklike" data-a="reopen" onClick={() => act("reopen")}>{T.reopen}</button></>}
         </> : <>
           <p className="small muted f-help">{T.kindHelp[f.kind] || ""}</p>
           <div className="btn-row">{btns.map(([a, l, primary]) => <button key={a} className={`btn${primary ? " primary" : ""}`} data-a={a} onClick={() => act(a)}>{l}</button>)}</div>

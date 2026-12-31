@@ -127,6 +127,73 @@ test("undoing a change someone has changed since is refused", async () => {
   assert.match((await story(made.story.slug)).data.body, /Second revision/);
 });
 
+test("restricted story writes and reviews preserve source notes without echoing them", async () => {
+  const editor = "quiet-editor@example.test", member = "quiet-member@example.test";
+  await call("PUT", "/api/admin/views/quiet", { body: { name: "No notes", filter: { notes: false } } });
+  for (const [principal, role] of [[editor, "editor"], [member, "member"]]) {
+    await call("PUT", "/api/admin/grants", { body: { principal, role, tree_id: "all", view_id: "quiet" } });
+  }
+  const link = { title: "Example source", url: "https://example.org/1" };
+  const sources = [{ ...link, note: "Restricted source note" }];
+  const made = await tool("create_story", draft({ title: "Example note control", sources }));
+  const slug = made.data.story.slug;
+  const path = "/api/stories/" + slug;
+  const revise = (fields) => call("PUT", path, { as: editor, body: { tree: "all", ...fields } });
+  for (const unchanged of [false, true]) {
+    const saved = await revise({ title: "Updated title" });
+    assert.equal(saved.status, 200);
+    assert.equal(!!saved.data.unchanged, unchanged);
+    assert.deepEqual(saved.data.story.sources, [link]);
+    assert.deepEqual((await story(slug)).data.sources, sources);
+  }
+  assert.equal((await revise({ sources: [link] })).status, 200);
+  assert.equal((await revise({ sources: [{ ...link, title: "Different source" }] })).status, 403);
+  assert.equal((await call("DELETE", path + "?tree=all", { as: editor })).status, 403);
+  const review = (id, as) => call("POST", `/api/proposals/${id}/approve`, { as });
+  for (const as of [editor, EDITOR]) {
+    const body = "Revised by suggestion " + (as === EDITOR ? "two" : "one");
+    const result = await tool("suggest_story", { slug, body }, member);
+    assert.equal(result.error, false, JSON.stringify(result.data));
+    assert.doesNotMatch(JSON.stringify(result.data), /Restricted source note/);
+    const approved = await review(result.data.proposal.id, as);
+    assert.equal(approved.status, 200, JSON.stringify(approved.data));
+    const updated = (await story(slug)).data;
+    assert.equal(updated.body, body);
+    assert.deepEqual(updated.sources, sources);
+  }
+  const replace = { slug, body: "Replace sources", sources: [{ ...link, title: "Other source" }] };
+  assert.equal((await tool("suggest_story", replace, member)).error, true);
+  const change = await tool("suggest_story", replace, MEMBER);
+  assert.equal(change.error, false);
+  assert.equal((await review(change.data.proposal.id, editor)).status, 403);
+  assert.deepEqual((await story(slug)).data.sources, sources);
+});
+
+test("a concurrent source note survives story deletion and undo", async (t) => {
+  const as = "story-race@example.test";
+  await call("PUT", "/api/admin/views/story-race", { body: { name: "Restricted", filter: { notes: false } } });
+  await call("PUT", "/api/admin/grants", { body: { principal: as, role: "editor", tree_id: "all", view_id: "story-race" } });
+  for (const action of ["delete", "undo"]) {
+    const { data } = await tool("create_story", draft({ title: "Concurrent " + action,
+      sources: [{ title: "Example source", url: "https://example.org/2" }] }), as);
+    const slug = data.story.slug;
+    const batch = env.DB.batch.bind(env.DB);
+    const hook = t.mock.method(env.DB, "batch", async (statements) => {
+      if (statements.some((s) => /DELETE FROM stories/.test(s.sql))) {
+        await env.DB.prepare("UPDATE stories SET version = version + 1, data = json_set(data, '$.sources[0].note', 'Concurrent note') WHERE slug = ?").bind(slug).run();
+      }
+      return batch(statements);
+    });
+    const result = action === "delete"
+      ? await call("DELETE", `/api/stories/${slug}?tree=all`, { as })
+      : await call("POST", `/api/changes/${data.batch}/revert?tree=all`, { as });
+    hook.mock.restore();
+    assert.equal(result.status, 409, action);
+    const note = await env.DB.prepare("SELECT json_extract(data, '$.sources[0].note') AS note FROM stories WHERE slug = ?").bind(slug).first("note");
+    assert.equal(note, "Concurrent note");
+  }
+});
+
 test("members and agents can't edit stories directly", async () => {
   for (const as of [MEMBER, AGENT]) {
     const names = await listed(as);

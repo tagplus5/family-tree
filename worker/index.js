@@ -180,7 +180,7 @@ async function route(c) {
   if ((r = p.match(/^\/api\/admin\/(trees|views|members)\/([^/]+)$/)) && m === "PUT") return adminPut(c, r[1], decodeURIComponent(r[2]));
   if (p === "/api/admin/grants" && (m === "PUT" || m === "DELETE")) return adminGrant(c, m);
   if (p.startsWith("/api/research-sites") && (r = await Sites.route(c, p, m, body))) return r;
-  if (p.startsWith("/api/stories") && (r = await Stories.route(c, p, m, { body, grantOrFail, scoped }))) return r;
+  if (p.startsWith("/api/stories") && (r = await Stories.route(c, p, m, { body, grantOrFail, scoped, scopedStrings }))) return r;
   if (p === "/api/search/semantic" && m === "GET") return semanticSearch(c);
   if (p === "/api/admin/ai-search" && m === "GET") { if (!can.admin(c.access)) fail(403, S.api.auth.ownerOnly); return json(await AiSearch.status(c.env)); }
   if (p === "/api/admin/ai-search/sync" && m === "POST") {
@@ -461,6 +461,16 @@ async function createProposal(c, d) {
     const errs = validateBatch(d.payload, (pid) => detailsVisible(b, pid));
     if (errs.length) fail(422, S.api.proposals.batchInvalid, { errors: errs });
     if (!storyTargetsVisible(b, payload)) fail(404, S.api.proposals.noSuch);
+    if (!b.scope.view.notes && payload.story_updates?.length) {
+      // A revision based on a projected story must keep the original citations at approval,
+      // even when a different editor (with access to notes) approves it.
+      const { full } = await fullBundle(c.env);
+      for (const edit of payload.story_updates) {
+        const visible = b.research.stories.find((s) => s.slug === edit.slug);
+        if (J(edit.sources) === J(visible?.sources)) delete edit.sources;
+        else if (edit.sources && editsNotes(full.research.stories.find((s) => s.slug === edit.slug)?.sources)) fail(403, S.api.edit.notesHidden);
+      }
+    }
     for (const todo of payload.todo_done || []) if (todo.id) await loadTodo(c, todo.id, g);
   } else {
     if (!payload || typeof payload !== "object") fail(400, S.api.edit.opsRequired);
@@ -548,7 +558,7 @@ async function reviewProposal(c, id, action) {
         : S.api.proposals.noLongerValidates(errs),
         { errors: errs, missing: trim.missing, dropped: trim.dropped, can_skip: !!n && !d.skip_missing && validateBatch(trim.batch, visible).length === 0 });
     }
-    st.push(...await researchStatements(c.env, payload, { actor: self(c), actorKind: "person", proposalId: id, treeId: row.tree_id, canReadTodo: (todo) => todoVisible(b, g, todo) }));
+    st.push(...await researchStatements(c.env, payload, { actor: self(c), actorKind: "person", proposalId: id, treeId: row.tree_id, canEditNotes: b.scope.view.notes, canReadTodo: (todo) => todoVisible(b, g, todo) }));
     st.push(...await todoCloseStatements(c, row, payload, d, t, id, g));
   } else {
     // a rejected candidate's finding is kept, dismissed with the reviewer's note, so the search isn't repeated blindly
@@ -690,15 +700,16 @@ async function findingFor(c, g, id) {
   if (!b.scope.view.research || !(b.research.findings || []).some((f) => f.id === id)) fail(404, S.api.findings.noSuch);
   const row = await c.env.DB.prepare("SELECT * FROM findings WHERE id = ?").bind(id).first();
   if (!row) fail(404, S.api.findings.noSuch);
-  return row;
+  const data = parse(row.data, {});
+  if (!b.scope.view.notes && data.resolution?.note) fail(403, S.api.edit.notesHidden);
+  return { row, data, bundle: b };
 }
 
 /** Statements that mark findings resolved by an edit (same batch, so undoing the edit is one step away). */
 async function resolveStatements(c, g, ids, { batch, note, proposal }) {
   const st = [], t = now();
   for (const id of [...new Set((ids || []).map(Number))].slice(0, 50)) {
-    const row = await findingFor(c, g, id);
-    const data = parse(row.data, {});
+    const { row, data } = await findingFor(c, g, id);
     const resolution = { status: "resolved", by: self(c), at: t, note: String(note || "").slice(0, 2000), batch, ...(proposal ? { proposal } : {}) };
     st.push(guard(c.env, "NOT EXISTS (SELECT 1 FROM findings WHERE id = ? AND version = ?)", id, row.version));
     st.push(c.env.DB.prepare("UPDATE findings SET data = ?, version = version + 1 WHERE id = ?").bind(J({ ...data, resolution }), id));
@@ -713,21 +724,22 @@ async function updateFinding(c, id) {
   const d = await body(c);
   const g = grantOrFail(c, d.tree);
   if (!can.review(g) || c.access.kind === "agent") fail(403, S.api.findings.editorsResolve);
-  const row = await findingFor(c, g, id);
+  const { row, data, bundle } = await findingFor(c, g, id);
   if (d.version != null && d.version !== row.version) fail(409, S.api.findings.changed);
   if (!FINDING_STATES.includes(d.status)) fail(400, S.api.findings.statusInvalid(FINDING_STATES));
   const note = String(d.note || "").trim();
   if (d.status === "dismissed" && !note) fail(400, S.api.findings.dismissReason);
-  const data = parse(row.data, {});
+  if (!bundle.scope.view.notes && note) fail(403, S.api.edit.notesHidden);
   const resolution = d.status === "open" ? undefined : { status: d.status, by: self(c), at: now(), note: note.slice(0, 2000), ...(d.batch ? { batch: String(d.batch) } : {}) };
   const after = { ...data };
   if (resolution) after.resolution = resolution; else delete after.resolution;
+  const finding = await scopedStrings(c, bundle, { id, ...after });
   await guardedWrite(c, [
     guard(c.env, "NOT EXISTS (SELECT 1 FROM findings WHERE id = ? AND version = ?)", id, row.version),
     c.env.DB.prepare("UPDATE findings SET data = ?, version = version + 1 WHERE id = ? AND version = ?").bind(J(after), id, row.version),
     audit(c.env, { actor: self(c), actorKind: "person", entityType: "finding", entityId: id, op: d.status === "open" ? "reopen" : d.status, before: data.resolution || null, after: resolution || null, reason: note || null }),
   ], S.api.findings.changed);
-  return json({ ok: true, finding: { id, ...after } });
+  return json({ ok: true, finding });
 }
 
 /** The change rows about one person (and their families, findings, photos and status), scoped to the caller. */

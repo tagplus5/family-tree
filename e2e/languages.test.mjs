@@ -459,7 +459,7 @@ test("edit and suggestion forms omit hidden notes across language changes", asyn
     assert.equal(await place.locator("textarea").count(), 0);
     await page.goto(srv.url + "/#/person/I4");
     await page.locator('[data-w="event"]').click();
-    assert.equal(await page.locator('#w-form [name="note"], [data-w="review"], .fact-verify, #w-comments').count(), 0);
+    assert.equal(await page.locator('#w-form [name="note"], [data-w="review"], .fact-verify, #w-comments, .f-actions [data-a="keep"], .f-actions [data-a="reopen"]').count(), 0);
     await page.locator("#w-photos figure").first().click();
     await page.locator('dialog.lightbox [data-a="edit"]').click();
     const photo = page.locator(".lb-edit");
