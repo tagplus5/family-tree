@@ -227,6 +227,60 @@ test("displaying a dotted circa prefix cannot change which birth determines livi
   }
 });
 
+test("diagnostics compare recorded years and disjoint calendar bounds, never sorting midpoints", () => {
+  const birth = (date) => ({ type: "Birth", date });
+  const death = (date) => ({ type: "Death", date });
+  const person = (id, events, surname = id) => ({ id, names: [{ given: "Pat", surname }], sex: "M", events, fams: [], famc: [] });
+  const people = {
+    A: person("A", [birth("1900-1910"), { type: "Residence", date: "1904" }, death("2012")], "Example"),
+    B: person("B", [birth("1905")], "Example"),
+    C: person("C", [birth("ABT 1905")], "Example"),
+    D: person("D", [birth("1900"), death("JAN 1900")]),
+    E: person("E", [birth("JUL 1900"), death("JUN 1900")]),
+    F: person("F", [birth("BET 1902 AND 1908"), death("1901")]),
+    G: person("G", [birth("BEF 1905"), death("1900")]),
+    H: person("H", [birth("1900-1910"), birth("1902")]),
+    I: person("I", [birth("1905"), { type: "Residence", date: "1900-1907", citations: [{ title: "Census 1901" }] }]),
+    J: person("J", [birth("AFT 1900"), death("1900")]),
+    K: person("K", [birth("12 APR 1900"), death("APR 1900")]),
+    L: person("L", [birth("1901"), death("BEF 1901")]),
+  };
+  for (const { issues } of buildBoth(people)) {
+    const ids = (kind) => issues.filter((i) => i.kind === kind).map((i) => i.person).sort();
+    assert.deepEqual(ids("death-before-birth"), ["E", "F", "J", "L"]);
+    for (const kind of ["event-outside-life", "possible-duplicate", "conflicting-dates", "age", "cited-after-record"]) {
+      assert.deepEqual(ids(kind), [], kind);
+    }
+    assert.deepEqual(ids("duplicate-event"), ["H"]);
+  }
+});
+
+test("age diagnostics use completed years when the recorded months or days distinguish a birthday", () => {
+  const life = (id, birth, death) => ({ id, names: [], sex: "F", famc: [], fams: [],
+    events: [{ type: "Birth", date: birth }, { type: "Death", date: death }] });
+  for (const { issues } of buildBoth({
+    A: life("A", "21 APR 1900", "20 APR 2006"),
+    B: life("B", "21 APR 1900", "21 APR 2006"),
+    C: life("C", "MAY 1900", "APR 2006"),
+  })) {
+    assert.deepEqual(issues.filter((i) => i.kind === "age").map((i) => [i.person, i.params.age]), [["B", 106]]);
+  }
+});
+
+test("parent and marriage checks use the same bounds as the individual record", () => {
+  const people = {
+    P: { id: "P", names: [], sex: "F", famc: [], fams: ["F"], events: [
+      { type: "Birth", date: "1885-1890" }, { type: "Death", date: "1900" },
+    ] },
+    C: { id: "C", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "NOV 1900" }] },
+    D: { id: "D", names: [], sex: "F", fams: [], famc: ["F"], events: [{ type: "Birth", date: "JAN 1901" }] },
+  };
+  const families = { F: { id: "F", wife: "P", husband: null, children: ["C", "D"], events: [{ type: "Marriage", date: "1899" }] } };
+  for (const { issues } of buildBoth(people, families)) {
+    assert.deepEqual(issues.map((i) => [i.kind, i.person]), [["born-after-parent-death", "D"]]);
+  }
+});
+
 test("duplicate death checks never promote a partial, qualified or invalid date to an exact day", () => {
   const dates = ["BEF MAR 1900", "14 MAR 1900", "MAR 1900", "15 MAR 1900", "31 APR 1900", "31 APR 1900",
     "3 JUN 1910", "3 Jun 1910", "ABT 3 JUN 1910", "FROM 3 JUN 1910"];

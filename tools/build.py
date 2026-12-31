@@ -133,6 +133,37 @@ def date_parts(pd):
     return parts
 
 
+def date_bounds(parts):
+    """Use the possible calendar dates for diagnostics, separately from the sort key."""
+    unknown = (-float("inf"), float("inf"))
+    if not parts or parts.get("qualifier") == "about":
+        return unknown
+    last = parts.get("end", parts)
+    month = last.get("month", 12)
+    low = parts["year"] * 10000 + parts.get("month", 1) * 100 + parts.get("day", 1)
+    high = last["year"] * 10000 + month * 100 + (last.get("day") or calendar.monthrange(last["year"], month)[1])
+    if low > high:
+        return unknown
+    if parts.get("qualifier") == "before":
+        return -float("inf"), low - 1
+    if parts.get("qualifier") == "after":
+        return high + 1, float("inf")
+    return low, high
+
+
+def recorded_year(parts):
+    return parts["year"] if parts and not parts.get("qualifier") and not parts.get("end") else None
+
+
+def completed_years(birth, event):
+    if not recorded_year(birth) or not recorded_year(event):
+        return None
+    before = birth.get("month") and event.get("month") and (
+        event["month"] < birth["month"] or (event["month"] == birth["month"] and birth.get("day")
+                                            and event.get("day") and event["day"] < birth["day"]))
+    return event["year"] - birth["year"] - (1 if before else 0)
+
+
 def fmt_date(pd):
     parts = date_parts(pd)
     if not parts:
@@ -315,8 +346,7 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         if overrides.get(pid, {}).get("living") is not None:
             p["living"] = overrides[pid]["living"]
         # distinct birth years from different records
-        byears = sorted({e["pdate"]["year"] for e in p["events"]
-                         if e["type"] == "Birth" and e.get("pdate") and e["pdate"].get("year")})
+        byears = sorted({y for e in p["events"] if e["type"] == "Birth" and (y := recorded_year(date_parts(e["pdate"])))})
         if len(byears) > 1 and byears[-1] - byears[0] >= 2:
             issue(pid, "warn", "conflicting-dates",
                   f"Records disagree on birth year: {', '.join(map(str, byears))}.", years=", ".join(map(str, byears)))
@@ -388,35 +418,38 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
             issue(w, "error", "sex-role", f"Recorded as male but is the wife in family {fid}.",
                   family=fid, role="wife")
         for parent_id, role, lo, hi in ((h, "father", 16, 70), (w, "mother", 14, 50)):
-            if not parent_id or not P[parent_id]["birth"] or not P[parent_id]["birth"]["year"]:
+            if not parent_id:
                 continue
-            py = P[parent_id]["birth"]["year"]
+            parent_birth = (P[parent_id]["birth"] or {}).get("dateParts")
+            py = recorded_year(parent_birth)
             for c in f["children"]:
                 cb = P[c]["birth"]
-                if not cb or not cb["year"]:
-                    continue
-                age = cb["year"] - py
-                if age < lo or age > hi:
+                age = completed_years(parent_birth, (cb or {}).get("dateParts"))
+                if age is not None and (age < lo or age > hi):
                     issue(c, "error", "parent-age",
                           f"{P[parent_id]['name']} (b. {py}) would be {age} as {role} at this birth ({cb['year']}).",
                           name=issue_name(P[parent_id]), role=role, year=py, age=age, birth=cb["year"])
             pd = P[parent_id]["death"]
-            if pd and pd["sort"]:
+            if pd and pd["dateParts"]:
+                latest = date_bounds(pd["dateParts"])[1] + (10000 if role == "father" else 0)
                 for c in f["children"]:
                     cb = P[c]["birth"]
-                    if cb and cb["sort"] and cb["sort"] > pd["sort"] + (10000 if role == "father" else 0):
+                    if date_bounds((cb or {}).get("dateParts"))[0] > latest:
                         issue(c, "error", "born-after-parent-death",
                               f"Born {cb['date']} after {role} {P[parent_id]['name']} died ({pd['date']}).",
                               name=issue_name(P[parent_id]), role=role, birth=issue_date(cb), death=issue_date(pd))
         for e in f["events"]:
-            if e["type"] == "Marriage" and e.get("pdate") and e["pdate"].get("year"):
-                for sp in (h, w):
-                    if sp and P[sp]["birth"] and P[sp]["birth"]["year"]:
-                        age = e["pdate"]["year"] - P[sp]["birth"]["year"]
-                        if age < 14:
-                            issue(sp, "error", "marriage-age",
-                                  f"Would be {age} at marriage ({e.get('date')}) in family {fid}.",
-                                  age=age, date=e["date"], family=fid)
+            if e["type"] != "Marriage":
+                continue
+            marriage = date_parts(e.get("pdate"))
+            for sp in (h, w):
+                if not sp:
+                    continue
+                age = completed_years((P[sp]["birth"] or {}).get("dateParts"), marriage)
+                if age is not None and age < 14:
+                    issue(sp, "error", "marriage-age",
+                          f"Would be {age} at marriage ({e.get('date')}) in family {fid}.",
+                          age=age, date=e["date"], family=fid)
         # one parent here, but that parent is half of a couple in another family: the children are probably the couple's
         if bool(h) != bool(w) and f["children"]:
             par = h or w
@@ -431,19 +464,20 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                        and not (P[c]["events"] and all((e.get("pdate") or {}).get("approx") for e in P[c]["events"] if e["type"] == "Birth"))],
                       key=lambda c: P[c]["birth"]["sort"])
     for pid, p in P.items():
-        if p["birth"] and p["death"] and p["birth"]["sort"] and p["death"]["sort"] and p["death"]["sort"] < p["birth"]["sort"]:
+        birth, death = ((p[key] or {}).get("dateParts") for key in ("birth", "death"))
+        if date_bounds(death)[1] < date_bounds(birth)[0]:
             issue(pid, "error", "death-before-birth", "Death date is before birth date.")
-        if p["birth"] and p["death"] and p["birth"]["year"] and p["death"]["year"] and p["death"]["year"] - p["birth"]["year"] > 105:
-            age = p["death"]["year"] - p["birth"]["year"]
+        age = completed_years(birth, death)
+        if age is not None and age > 105:
             issue(pid, "warn", "age", f"Would have lived {age} years.", age=age)
         for e in p["events"]:
-            y = (e.get("pdate") or {}).get("year")
-            if y is None or e["type"] not in LIFE_EVENTS:
+            if e["type"] not in LIFE_EVENTS:
                 continue
-            if p["birth"] and p["birth"]["year"] and y < p["birth"]["year"]:
+            earliest, latest = date_bounds(date_parts(e.get("pdate")))
+            if recorded_year(birth) and latest < birth["year"] * 10000 + 101:
                 issue(pid, "warn", "event-outside-life", f"{e['type']} dated {e.get('date')} is before the birth ({p['birth']['year']}); it may belong to someone else.",
                       event=e["type"], date=e["date"], beforeBirth=True, year=p["birth"]["year"])
-            elif p["death"] and p["death"]["year"] and y > p["death"]["year"]:
+            elif recorded_year(death) and earliest > death["year"] * 10000 + 1231:
                 issue(pid, "warn", "event-outside-life", f"{e['type']} dated {e.get('date')} is after the death ({p['death']['year']}); it may belong to someone else.",
                       event=e["type"], date=e["date"], beforeBirth=False, year=p["death"]["year"])
         for t in ("Birth", "Death"):
@@ -452,15 +486,15 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                 issue(pid, "info", "duplicate-event", f"{n} {t.lower()} events recorded. Keep one and move the citations onto it, or note why they differ.",
                       event=t, count=n)
         for e in p["events"]:
-            y = (e.get("pdate") or {}).get("year")
-            if y is None:
+            if not e.get("citations"):
                 continue
-            for c in e.get("citations") or []:
+            earliest = date_bounds(date_parts(e.get("pdate")))[0]
+            for c in e["citations"]:
                 title = (S[c["source"]].get("title") if c.get("source") and c["source"] in S else None) or c.get("title") or ""
                 if not re.search("census", title, re.I):
                     continue
                 years = sorted({int(m) for m in RX_YEAR.findall(title)})
-                if len(years) == 1 and y > years[0]:
+                if len(years) == 1 and earliest > years[0] * 10000 + 1231:
                     issue(pid, "warn", "cited-after-record", f"{e['type']} dated {e.get('date')} cites the {years[0]} census (“{title}”), taken before it.",
                           event=e["type"], date=e["date"], year=years[0], title=title)
                     break
@@ -481,7 +515,7 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
                       death=issue_date(P[pid]["death"]), others=[issue_name(x) for x in others])
     seen = defaultdict(list)
     for pid, p in P.items():
-        key = (p["given"].split(" ")[0].lower(), p["surname"].lower(), p["birth"]["year"] if p["birth"] else None)
+        key = (p["given"].split(" ")[0].lower(), p["surname"].lower(), recorded_year((p["birth"] or {}).get("dateParts")))
         if key[0] and key[1] and key[2]:
             seen[key].append(pid)
     for k, ids in seen.items():
@@ -496,8 +530,10 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         rx = re.compile(rule["pattern"], re.I)
         for pid, p in P.items():
             for e in p["events"]:
-                y = (e.get("pdate") or {}).get("year")
-                if e.get("place") and rx.search(e["place"]) and (y is None or y < rule.get("before", 9999)):
+                if not e.get("place") or not rx.search(e["place"]):
+                    continue
+                pd = e.get("pdate")
+                if not rule.get("before") or not (pd or {}).get("year") or date_bounds(date_parts(pd))[1] < rule["before"] * 10000 + 101:
                     issue(pid, "warn", "anachronistic-place", rule["message"])
 
     # ---------- places ----------

@@ -115,7 +115,7 @@ for (const locale of ["en", "ru", "uk", "es"]) {
   test(`${locale} renders automatic issues from structured fields and preserves owner text`, async () => {
     const records = fixture().issues;
     const age = records.find((i) => i.kind === "age");
-    assert.equal(age.params?.age, 111);
+    assert.equal(age.params?.age, 110);
     const { issues } = await import(`../strings/${locale}/issues.ts`);
     const labels = { Residence: "RES", Occupation: "OCC", Marriage: "MAR" };
     const render = (i) => issues.message(i, labels);
@@ -131,7 +131,7 @@ for (const locale of ["en", "ru", "uk", "es"]) {
       assert.equal(render({ ...i, message: "Different server wording" }), output, i.kind);
     }
     if (locale !== "en") {
-      assert.match(render(age), { ru: /111 лет/, uk: /111 років/, es: /111 años/ }[locale]);
+      assert.match(render(age), { ru: /110 лет/, uk: /110 років/, es: /110 años/ }[locale]);
       const messages = (kind) => records.filter((i) => i.kind === kind).map(render).join(" ");
       assert.match(messages("date-format"), /OCC.*undated|undated.*OCC/);
       assert.match(messages("date-format"), /MAR.*unclear|unclear.*MAR/);
