@@ -31,7 +31,11 @@ export const store = {
     try { return window[area].getItem(k); } catch { return null; }
   },
   set(k: string, v: string | null, area: StorageName = "localStorage") {
-    try { v == null ? window[area].removeItem(k) : window[area].setItem(k, v); } catch { /* private mode */ }
+    try {
+      if (v == null) window[area].removeItem(k);
+      else window[area].setItem(k, v);
+      return window[area].getItem(k) === v;
+    } catch { return false; }
   },
 };
 

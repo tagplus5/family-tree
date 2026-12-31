@@ -123,13 +123,13 @@ function ThemeToggle() {
 }
 
 function TreeSwitch() {
-  const T = useStrings().common.shell;
+  const { busy, strings: { common: { shell: T } } } = useLanguage();
   const { account, tree } = useData();
   if (!account || account.trees.length < 2) return null;
-  return <select className="tree-switch" aria-label={T.treeSwitch} value={tree || ""} onChange={(e) => {
-    store.set("tree", e.target.value);
+  return <select className="tree-switch" disabled={busy} aria-label={T.treeSwitch} value={tree || ""} onChange={(e) => {
     const url = new URL(location.href);
-    url.searchParams.delete("tree");
+    if (store.set("tree", e.target.value)) url.searchParams.delete("tree");
+    else url.searchParams.set("tree", e.target.value);
     history.replaceState(history.state, "", url);
     location.reload();
   }}>
@@ -138,11 +138,14 @@ function TreeSwitch() {
 }
 
 function PreviewBar() {
-  const T = useStrings().common.shell;
+  const { busy, strings: { common: { shell: T } } } = useLanguage();
   const { D } = useData();
   if (!D.previewView) return null;
   return <div className="preview-bar">{T.preview.before}<b>{D.previewView}</b>{T.preview.after}{" "}
-    <button className="btn" onClick={() => { store.set("previewView", null, "sessionStorage"); location.reload(); }}>{T.preview.exit}</button></div>;
+    <button className="btn" disabled={busy} onClick={() => {
+      if (!store.set("previewView", null, "sessionStorage")) return alert(T.preview.storage);
+      location.reload();
+    }}>{T.preview.exit}</button></div>;
 }
 
 export function Shell({ children }: { children: ReactNode }) {

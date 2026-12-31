@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { S } from "../../../../strings/index.ts";
 import { store, useData } from "../../data";
+import { useLanguage } from "../../i18n";
 import { PersonLink } from "../../lib";
 
 const T = S.admin.access;
@@ -44,6 +45,7 @@ function Storage() {
 }
 
 export function Access() {
+  const { busy, strings } = useLanguage();
   const P = T.people, G = T.grant, V = T.views;
   const { D, api } = useData();
   const [a, setA] = useState<any>(null), [error, setError] = useState("");
@@ -85,7 +87,11 @@ export function Access() {
     try { await api("PUT", "admin/grants", { principal, tree_id, role, view_id: view || null }); }
     catch (e) { say((e as Error).message); }
   }
-  function preview(id: string) { store.set("previewView", id, "sessionStorage"); location.hash = "#/"; location.reload(); }
+  function preview(id: string) {
+    if (!store.set("previewView", id, "sessionStorage")) return say(strings.common.shell.preview.storage);
+    location.hash = "#/";
+    location.reload();
+  }
   function editView(v: any) {
     setVf({ id: v.id, name: v.name, living: v.filter.living || "full", branches: (v.filter.branches || []).join(", "), max_generations: String(v.filter.max_generations || ""),
       exclude: (v.filter.exclude_people || []).join(", "), research: v.filter.research !== false, notes: v.filter.notes !== false, media: v.filter.media !== false, sources: v.filter.sources !== false });
@@ -136,7 +142,7 @@ export function Access() {
       </section>
       <section className="card"><h2>{V.heading}</h2><p className="small muted">{V.help}</p>
         {a.views.length ? a.views.map((v: any) => (
-          <div key={v.id} className="view-row"><b>{v.name}</b> <code className="small">{JSON.stringify(v.filter)}</code> <button className="linklike" data-preview={v.id} onClick={() => preview(v.id)}>{V.preview}</button> <button className="linklike" data-editview={v.id} onClick={() => editView(v)}>{V.edit}</button></div>
+          <div key={v.id} className="view-row"><b>{v.name}</b> <code className="small">{JSON.stringify(v.filter)}</code> <button className="linklike" data-preview={v.id} disabled={busy} onClick={() => preview(v.id)}>{V.preview}</button> <button className="linklike" data-editview={v.id} onClick={() => editView(v)}>{V.edit}</button></div>
         )) : <p className="muted">{V.none}</p>}
         <form id="adm-v" className="filters" style={{ marginTop: 10 }} onSubmit={saveView}>
           <input name="id" placeholder={V.id} required pattern={"[a-z0-9\\-]+"} value={vf.id} onChange={set("id")} />
