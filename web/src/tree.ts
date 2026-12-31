@@ -1,6 +1,6 @@
 // Pure helpers over the tree data (/api/tree). No React here; components use these through useData().
 import { documentType } from "./documents";
-import type { Family, Person, Story, Tree } from "./types";
+import type { Family, Person, Story, Tree, VitalEvent } from "./types";
 import { storyLinkIds } from "./storyLinks";
 import { formatDate } from "../../strings/format.ts";
 import type { SiteStrings } from "../../strings/index.ts";
@@ -97,9 +97,19 @@ function ago(S: SiteStrings, iso?: string | null) {
   return d < 1 ? S.common.ago.today : d < 2 ? S.common.ago.yesterday : d < 31 ? S.common.ago.days(Math.floor(d)) : formatDate(S.locale, iso);
 }
 
+/** A sort year may be the midpoint or the last bound of a range. Render recorded years only. */
+function shortYear(S: SiteStrings, event?: VitalEvent | null) {
+  const parts = event?.dateParts;
+  if (!parts) return event?.year ? event.date || String(event.year) : "";
+  const { year, qualifier, end } = parts;
+  if (end?.year === year) return String(year);
+  const label = S.genealogy.date({ year, qualifier, ...(end && { end: { year: end.year } }) });
+  return qualifier === "range" ? `(${label})` : label;
+}
+
 function years(S: SiteStrings, p?: Person | null) {
   if (!p) return "";
-  const b = p.birth && p.birth.year, d = p.death && p.death.year;
+  const b = shortYear(S, p.birth), d = shortYear(S, p.death);
   if (b && d) return `${b}–${d}`;
   if (b && p.living) return S.common.years.born(b);
   if (b) return `${b}–?`;
@@ -113,6 +123,7 @@ export function labels(S: SiteStrings) {
   const vocabulary = (map: Record<string, string>) => map;
   return {
     years: (p?: Person | null) => years(S, p),
+    shortYear: (event?: VitalEvent | null) => shortYear(S, event),
     ago: (iso?: string | null) => ago(S, iso),
     eventLabel: (e: { type: string }) => eventLabel(e, S),
     homeFirst: (D: Tree) => D.people[D.home]?.given.split(" ")[0] || S.common.homeFallback,

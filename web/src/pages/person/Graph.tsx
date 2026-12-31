@@ -46,7 +46,7 @@ function Insights({ id }: { id: string }) {
 
 export function Graph() {
   const T = useStrings().person.graph;
-  const { STATUS_LABEL } = useLabels();
+  const { STATUS_LABEL, years } = useLabels();
   const { D } = useData();
   const { id, path, setPath } = usePerson();
   const P = D.people;
@@ -100,7 +100,7 @@ export function Graph() {
           })}
           {[...placed].map((x) => {
             const p: any = P[x], { x: nx, y: ny } = pos.get(x)!;
-            const yrs = p.living ? T.living : [p.birth && p.birth.year, p.death && p.death.year].some(Boolean) ? `${(p.birth && p.birth.year) || "?"}–${(p.death && p.death.year) || "?"}` : "";
+            const yrs = p.living ? T.living : years(p);
             const cls = ["g-node", x === id ? "focus" : "", pathSet.has(x) ? "on" : "", p.status === "verified" ? "verified" : ""].filter(Boolean).join(" ");
             return (
               <Link key={x} to={`/person/${x}`} className={cls} style={{ ["--bc" as any]: `var(--b-${p.branch || "other"}, var(--muted))` }}>

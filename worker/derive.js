@@ -154,7 +154,7 @@ const MONTHS = new Map(Object.entries({
 }));
 const HU_MONTHS = new Set(["mai", "máj", "jún", "júl", "szept", "okt"]);
 const APPROX_SRC = pyRegex(
-  "\\b(abt\\.?|about|circa|ca\\.?|c\\.|est\\.?|estimated|bef\\.?|before|aft\\.?|after|bet\\.?|between)\\b");
+  "\\b(c\\.(?=\\s|\\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after|bet|between)\\b\\.?)");
 const APPROX = new RegExp(APPROX_SRC, "iu");
 const APPROX_ALL = new RegExp(APPROX_SRC, "giu");
 const RX_MDY = /^(\p{Nd}{1,2})\/(\p{Nd}{1,2})\/(\p{Nd}{4})$/u;
@@ -207,22 +207,37 @@ export function parseDate(raw) {
   return out;
 }
 
-// Display precision is independent of sorting. A missing day is never the 15th for display.
-const point = (pd) => ({ year: pd.year, ...(pd.month && { month: pd.month }), ...(pd.month && pd.day && { day: pd.day }) });
+// Sorting is best effort. Only display a structured date when every token is accounted for.
+function datePoint(pd, text = pd?.text) {
+  if (!pd?.year || pd.year < 1000) return null;
+  const s = pyStrip(text.replaceAll(",", " "));
+  if (!RX_MDY.test(s)) {
+    const shape = pySplit(s).map((t) => RX_IS_Y.test(t) ? "Y" : RX_IS_D.test(t) ? "D"
+      : MONTHS.has(rstripDots(t.toLowerCase())) ? "M" : "?").join("");
+    if (!["Y", "MY", "DMY", "MDY"].includes(shape)) return null;
+  }
+  const { year, month, day } = pd;
+  if (month != null && (month < 1 || month > 12)) return null;
+  if (day != null && (!month || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate())) return null;
+  return { year, ...(month && { month }), ...(day && { day }) };
+}
+
 function dateParts(pd) {
-  if (pd?.year == null || pd.month > 12) return null;
-  if (pd.range) return { year: pd.range[0], qualifier: "range", end: { year: pd.range[1] } };
-  // The sort key can combine tokens from both endpoints. Never use it to display an interval.
+  if (!pd?.year) return null;
+  if (pd.range) return RX_RANGE.test(pd.text) ? { year: pd.range[0], qualifier: "range", end: { year: pd.range[1] } } : null;
   const between = /^bet(?:ween)?\.?\s+(.+?)\s+and\s+(.+)$/iu.exec(pd.text);
   const range = between || /^from\s+(.+?)\s+to\s+(.+)$/iu.exec(pd.text);
   if (range) {
-    const start = parseDate(range[1]), end = parseDate(range[2]);
-    if (!start?.year || !end?.year || start.month > 12 || end.month > 12) return null;
-    return { ...point(start), qualifier: between ? "between" : "from", end: point(end) };
+    const start = datePoint(parseDate(range[1])), end = datePoint(parseDate(range[2]));
+    return start && end ? { ...start, qualifier: between ? "between" : "from", end } : null;
   }
   const q = pd.qualifier;
-  const qualifier = q === "bef" || q === "before" ? "before" : q === "aft" || q === "after" ? "after" : pd.approx ? "about" : "";
-  return { ...point(pd), ...(qualifier && { qualifier }) };
+  if (q === "bet" || q === "between" || (q && APPROX.exec(pd.text)?.index !== 0)) return null;
+  const start = datePoint(pd, pd.text.replace(APPROX, ""));
+  if (!start) return null;
+  if (!q) return start;
+  const qualifier = q === "bef" || q === "before" ? "before" : q === "aft" || q === "after" ? "after" : "about";
+  return { ...start, qualifier };
 }
 
 /** Display form of a parsed date (build.py fmt_date). */
@@ -508,7 +523,8 @@ export function checkIssues(people, families, research = {}, sources = {}) {
   const byDeath = new Map();
   for (const [pid, p] of Object.entries(P)) {
     const d = p.death;
-    if (d && d.sort && d.date && pySplit(d.date).length === 3 && !d.date.startsWith("c.")) {
+    const parts = d?.dateParts;
+    if (parts?.day && parts.month && !parts.qualifier && !parts.end) {
       if (!byDeath.has(d.sort)) byDeath.set(d.sort, []);
       byDeath.get(d.sort).push(pid);
     }

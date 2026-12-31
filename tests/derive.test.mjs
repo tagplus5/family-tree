@@ -116,8 +116,7 @@ const DATES = {
   "1923": [{ year: 1923, month: null, day: null, sort: 19230615 }, "1923"],
   "abt 1900": [{ approx: true, qualifier: "abt", year: 1900, sort: 19000615 }, "c. 1900"],
   "Abt. 1900": [{ approx: true, qualifier: "abt", sort: 19000615 }, "c. 1900"],
-  // quirk: \b after "c." needs a following word character, so "c. 1900" is not approximate
-  "c. 1900": [{ approx: false, qualifier: "", year: 1900 }, "1900"],
+  "c. 1900": [{ approx: true, qualifier: "c", year: 1900 }, "c. 1900"],
   "c.1900": [{ approx: true, qualifier: "c", year: 1900 }, "c. 1900"],
   "ca 1900": [{ approx: true, qualifier: "ca" }, "c. 1900"],
   "est. 1850": [{ approx: true, qualifier: "est", year: 1850 }, "c. 1850"],
@@ -140,8 +139,8 @@ const DATES = {
   "0999": [{ malformed: true, year: null }, "0999"],
   "12 Sep": [{ malformed: true, year: null }, "12 Sep"],
   "Sept 1950": [{ month: 9, sort: 19500915 }, "Sep 1950"],
-  "éca 1900": [{ approx: false, qualifier: "" }, "1900"],
-  "1 2 1900 1901": [{ year: 1901, day: 2, month: null, sort: 19010602 }, "1901"],
+  "éca 1900": [{ approx: false, qualifier: "" }, "éca 1900"],
+  "1 2 1900 1901": [{ year: 1901, day: 2, month: null, sort: 19010602 }, "1 2 1900 1901"],
   "Dec, 1899": [{ year: 1899, month: 12, sort: 18991215 }, "Dec 1899"],
   "١٩٠٠": [{ year: 1900, sort: 19000615 }, "1900"],
   " ": [{ text: "", malformed: true, year: null }, ""],
@@ -169,6 +168,18 @@ test("the English site and Python preview keep interval endpoints separate", () 
     "FROM MAR 1973 TO 4 APR 1975": "from Mar 1973 to 4 Apr 1975",
     "BET 1973 AND unknown": "BET 1973 AND unknown",
     "13/05/1990": "13/05/1990",
+    "c. 1900": "c. 1900",
+    "FROM MAR 1900": "FROM MAR 1900",
+    "TO MAR 1900": "TO MAR 1900",
+    "BET ABT 1900 AND 1910": "BET ABT 1900 AND 1910",
+    "FROM 1900 TO BEF 1910": "FROM 1900 TO BEF 1910",
+    "ABT 1900-1910": "ABT 1900-1910",
+    "BET 1900 AND 1910-1912": "BET 1900 AND 1910-1912",
+    "31 APR 1900": "31 APR 1900",
+    "29 FEB 1900": "29 FEB 1900",
+    "29 FEB 2000": "29 Feb 2000",
+    "14 1900": "14 1900",
+    "14 MAR 1900 (uncertain)": "14 MAR 1900 (uncertain)",
   };
   const dates = Object.keys(intervals);
   const r = spawnSync("python3", ["-c", `
@@ -179,6 +190,17 @@ print(json.dumps([fmt_date(parse_date(x)) for x in sys.argv[1:]]))
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), Object.values(intervals));
   assert.deepEqual(dates.map((date) => fmtDate(parseDate(date))), Object.values(intervals));
+});
+
+test("duplicate death checks never promote a partial, qualified or invalid date to an exact day", () => {
+  const dates = ["BEF MAR 1900", "14 MAR 1900", "MAR 1900", "15 MAR 1900", "31 APR 1900", "31 APR 1900",
+    "3 JUN 1910", "3 Jun 1910", "ABT 3 JUN 1910", "FROM 3 JUN 1910"];
+  const people = Object.fromEntries(dates.map((date, n) => {
+    const id = "P" + n;
+    return [id, { id, names: [{ given: id, surname: "Example" }], events: [{ type: "Death", date }], fams: [], famc: [] }];
+  }));
+  const result = derive({ raw: { people, families: {}, sources: {}, media: {} } });
+  assert.deepEqual(result.issues.filter((i) => i.kind === "possible-duplicate").map((i) => i.person).sort(), ["P6", "P7"]);
 });
 
 test("displayName", () => {

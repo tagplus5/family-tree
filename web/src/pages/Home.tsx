@@ -1,6 +1,7 @@
 // The home page: the site's hero with a fan chart of the home person's ancestors, the family lines, stories and
 // the state of the research.
 import { Link } from "react-router";
+import type { VitalEvent } from "../types";
 import { branchColor, isUnknown, PersonLink, useSite, useTitle } from "../lib";
 import { useBranchStyle } from "../ui";
 import { StoryCard } from "./Stories";
@@ -13,7 +14,7 @@ const ST_COLOR: Record<string, string> = { verified: "var(--ok)", "partly-verifi
 
 export function Home() {
   const S = useStrings(), T = S.browse.home;
-  const { homeFirst, STATUS_LABEL, years: yearsOf } = useLabels();
+  const { homeFirst, STATUS_LABEL, shortYear, years: yearsOf } = useLabels();
   const { D, people, branches: BR } = useBrowse();
   const site = useSite();
   const bstyle = useBranchStyle();
@@ -23,7 +24,8 @@ export function Home() {
   const HOME = D.home, HOME_FIRST = homeFirst(D);
   const total = people.filter((p) => !isUnknown(p)).length;
   const anc = people.filter((p) => p.direct && !isUnknown(p) && p.id !== HOME);
-  const earliest = Math.min(...people.map((p) => (p.birth && p.birth.year) || 9999));
+  const earliest = people.reduce<VitalEvent | null>((first, { birth }) =>
+    birth?.year && (birth.dateParts?.year ?? birth.year) < (first?.dateParts?.year ?? first?.year ?? Infinity) ? birth : first, null);
   const gens = Math.max(...people.map((p) => p.generation || 0));
   const nCites = people.reduce((n, p) => n + p.events.reduce((m, e) => m + (e.citations || []).length, 0), 0);
   const st: Record<string, number> = { verified: 0, "partly-verified": 0, unverified: 0, disputed: 0 };
@@ -43,7 +45,7 @@ export function Home() {
             <div className="stat"><b>{total.toLocaleString(S.locale)}</b><span>{T.stats.people}</span></div>
             <div className="stat"><b>{anc.length.toLocaleString(S.locale)}</b><span>{T.stats.directAncestors}</span></div>
             <div className="stat"><b>{gens + 1}</b><span>{T.stats.generations}</span></div>
-            <div className="stat"><b>{earliest}</b><span>{T.stats.earliestBirth}</span></div>
+            <div className="stat"><b>{shortYear(earliest) || "—"}</b><span>{T.stats.earliestBirth}</span></div>
             <div className="stat"><b>{nCites.toLocaleString(S.locale)}</b><span>{T.stats.citations}</span></div>
           </div>
           <div className="btn-row" style={{ marginTop: 22 }}>

@@ -14,6 +14,7 @@ Outputs (in --out):
   seed.sql        full-replace load for Cloudflare D1:
                   npm run db:load
 """
+import calendar
 import json
 import re
 import sys
@@ -38,7 +39,7 @@ MONTHS = {
     "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "szept": 9, "oct": 10, "october": 10,
     "okt": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
-APPROX = re.compile(r"\b(abt\.?|about|circa|ca\.?|c\.|est\.?|estimated|bef\.?|before|aft\.?|after|bet\.?|between)\b", re.I)
+APPROX = re.compile(r"\b(c\.(?=\s|\d)|(?:abt|about|circa|ca|est|estimated|bef|before|aft|after|bet|between)\b\.?)", re.I)
 
 
 def parse_date(raw):
@@ -88,32 +89,45 @@ def parse_date(raw):
     return out
 
 
+def date_point(pd, text=None):
+    """Use only the tokens we can display without losing a qualifier or an endpoint."""
+    if not pd or not pd.get("year") or pd["year"] < 1000:
+        return None
+    s = (pd["text"] if text is None else text).replace(",", " ").strip()
+    if not re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", s):
+        shape = "".join("Y" if re.fullmatch(r"\d{4}", t) else "D" if re.fullmatch(r"\d{1,2}", t)
+                        else "M" if t.lower().rstrip(".") in MONTHS else "?" for t in s.split())
+        if shape not in ("Y", "MY", "DMY", "MDY"):
+            return None
+    y, m, d = pd["year"], pd.get("month"), pd.get("day")
+    if m is not None and not 1 <= m <= 12:
+        return None
+    if d is not None and (not m or not 1 <= d <= calendar.monthrange(y, m)[1]):
+        return None
+    return {k: v for k, v in (("year", y), ("month", m), ("day", d)) if v is not None}
+
+
 def date_parts(pd):
     """Neutral display values only. Keep the original text, precision and the legacy sort key separate."""
-    if not pd or pd["year"] is None or (pd.get("month") or 0) > 12:
+    if not pd or not pd.get("year"):
         return None
-
-    def point(parsed):
-        parts = {"year": parsed["year"]}
-        if parsed.get("month"):
-            parts["month"] = parsed["month"]
-            if parsed.get("day"):
-                parts["day"] = parsed["day"]
-        return parts
-
     if pd.get("range"):
+        if not re.fullmatch(r"\d{4}\s*-\s*\d{4}", pd["text"]):
+            return None
         a, b = pd["range"]
         return {"year": a, "qualifier": "range", "end": {"year": b}}
     between = re.fullmatch(r"bet(?:ween)?\.?\s+(.+?)\s+and\s+(.+)", pd["text"], re.I)
     interval = between or re.fullmatch(r"from\s+(.+?)\s+to\s+(.+)", pd["text"], re.I)
     if interval:
-        a, b = map(parse_date, interval.groups())
-        if not all(p and p["year"] and (p.get("month") or 0) <= 12 for p in (a, b)):
+        start, end = (date_point(parse_date(s)) for s in interval.groups())
+        if not start or not end:
             return None
-        return {**point(a), "qualifier": "between" if between else "from", "end": point(b)}
-    parts = point(pd)
-    if pd.get("approx"):
-        q = pd.get("qualifier")
+        return {**start, "qualifier": "between" if between else "from", "end": end}
+    q = pd.get("qualifier")
+    if q in ("bet", "between") or (q and not APPROX.match(pd["text"])):
+        return None
+    parts = date_point(pd, APPROX.sub("", pd["text"], count=1))
+    if parts and q:
         parts["qualifier"] = "before" if q in ("bef", "before") else "after" if q in ("aft", "after") else "about"
     return parts
 
@@ -454,7 +468,8 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
     by_death = defaultdict(list)
     for pid, p in P.items():
         d = p["death"]
-        if d and d["sort"] and d["date"] and len(d["date"].split()) == 3 and not d["date"].startswith("c."):
+        parts = d and d.get("dateParts")
+        if parts and parts.get("day") and parts.get("month") and not parts.get("qualifier") and not parts.get("end"):
             by_death[d["sort"]].append(pid)
     for k, ids in by_death.items():
         if len(ids) > 1:

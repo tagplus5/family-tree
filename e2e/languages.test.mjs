@@ -9,7 +9,7 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -168,6 +168,26 @@ test("an imported event keeps its type and has a distinct label in the editor", 
   const pending = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/edit/preview");
   await form.locator("button.primary").click();
   assert.deepEqual((await pending).postDataJSON().ops[0].set, { date: "1910" });
+});
+
+test("compact person dates and the graph never show a sort estimate as a recorded year", async (t) => {
+  const page = await open(t, "dates", "en-US", "/people", extendTree((D) => {
+    D.people.I4.birth = { year: 1905, date: "1900–1910", dateParts: { year: 1900, qualifier: "range", end: { year: 1910 } } };
+    D.people.I4.death = { year: 1980, date: "before 1980", dateParts: { year: 1980, qualifier: "before" } };
+    D.people.I5.birth = { year: 1910, date: "between 1900 and 1910", dateParts: { year: 1900, qualifier: "between", end: { year: 1910 } } };
+    D.people.I5.death = null;
+    D.people.I5.living = false;
+  }));
+  const row = (id) => page.locator(`#pf-out a[href="#/person/${id}"] .sub`).first();
+  assert.match(await row("I4").innerText(), /1900–1910.*before 1980/);
+  assert.match(await row("I5").innerText(), /between 1900 and 1910/);
+  await choose(page, "ru");
+  assert.match(await row("I4").innerText(), /1900–1910.*до 1980/);
+  assert.match(await row("I5").innerText(), /между 1900 и 1910/);
+  await row("I4").click();
+  const title = page.locator("#w-graph .g-node.focus title");
+  assert.match(await title.textContent(), /1900–1910.*до 1980/);
+  assert.doesNotMatch(await title.textContent(), /1905/);
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {
