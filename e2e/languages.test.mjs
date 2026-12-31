@@ -9,7 +9,7 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates", "mapdates"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover", "catalog", "save", "suggest", "search", "words", "sort", "fields", "dates", "mapdates", "cutoff"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -217,6 +217,32 @@ test("map stops, place summaries and year filters use the recorded interval and 
   const item = page.locator(".places-list.nested button").filter({ hasText: "Example Place" });
   assert.match(await item.innerText(), /1900–1910/);
   assert.doesNotMatch(await item.innerText(), /1905|1890/);
+});
+
+test("compact dates keep partial-year cutoffs that match the same calendar year", async (t) => {
+  const page = await open(t, "cutoff", "en", "/people", extendTree((D) => {
+    D.places.period = { name: "Example Place", short: "Example Place", lat: 50, lng: 1, parent: "leeds" };
+    const born = { year: 1900, date: "BEF MAR 1900", dateParts: { year: 1900, month: 3, qualifier: "before" } };
+    const died = { year: 1900, date: "AFT 10 AUG 1900", dateParts: { year: 1900, month: 8, day: 10, qualifier: "after" } };
+    const p = D.people.I4;
+    p.birth = born;
+    p.death = died;
+    p.events.push(
+      { ...born, type: "Birth", place: "Example Place", placeKey: "period", sort: 19000314 },
+      { ...died, type: "Death", place: "Example Place", placeKey: "period", sort: 19000811 },
+    );
+  }));
+  const row = page.locator('#pf-out a[href="#/person/I4"] .sub').first();
+  const en = /before Mar 1900.*after 10 Aug 1900/;
+  const es = /antes de marzo de 1900.*después del 10 de agosto de 1900/;
+  assert.match(await row.innerText(), en);
+  await row.click();
+  const title = page.locator("#w-graph .g-node.focus title");
+  assert.match(await title.textContent(), en);
+  await choose(page, "es");
+  assert.match(await title.textContent(), es);
+  await page.goto(srv.url + "/#/places?place=period&from=1900&to=1900");
+  assert.match(await page.locator(".place-panel h2 + p").innerText(), es);
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {

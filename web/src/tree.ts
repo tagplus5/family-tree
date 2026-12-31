@@ -102,6 +102,7 @@ function shortYear(S: SiteStrings, event?: VitalEvent | null) {
   const parts = event?.dateParts;
   if (!parts) return event?.year ? event.date || String(event.year) : "";
   const { year, qualifier, end } = parts;
+  if (qualifier === "before" || qualifier === "after") return S.genealogy.date(parts);
   if (end?.year === year) return String(year);
   const label = S.genealogy.date({ year, qualifier, ...(end && { end: { year: end.year } }) });
   return qualifier === "range" ? `(${label})` : label;
