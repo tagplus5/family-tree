@@ -9,7 +9,7 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "suggest"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "suggest", "search"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -65,6 +65,16 @@ test("four languages beside the theme, keyboard access and explicit pinning of a
   const other = await open(t, "other", "fr-FR");
   assert.equal(await lang(other), "en");
   assert.equal(await other.locator("main h1").innerText(), "People");
+});
+
+test("event search follows the selected language on the same loaded tree", async (t) => {
+  const page = await open(t, "search", "en-US", "/search?q=Nacimiento&variants=0");
+  const results = page.locator("ol.search-hits").first();
+  assert.equal(await results.innerText(), "");
+  await choose(page, "es");
+  assert.match(await results.innerText(), /Nacimiento/);
+  await choose(page, "en");
+  assert.equal(await results.innerText(), "");
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {

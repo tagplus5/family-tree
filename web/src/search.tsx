@@ -7,12 +7,14 @@ import type { SiteStrings } from "./i18n";
 
 export { search, type Hit, type Kind } from "../../worker/textsearch.ts";
 
-const cache = new WeakMap<Tree, Index>();
-/** A language change creates a different display tree, with its own cached index. */
+// Event labels and snippets depend on the language. Keep only the latest index per scoped tree.
+const cache = new WeakMap<Tree, { locale: SiteStrings["locale"]; index: Index }>();
 export function indexFor(D: Tree, S: SiteStrings): Index {
-  let ix = cache.get(D);
-  if (!ix) cache.set(D, (ix = buildIndex(D, S.locale === "en" ? undefined : S.common.eventTypes)));
-  return ix;
+  const cached = cache.get(D);
+  if (cached?.locale === S.locale) return cached.index;
+  const index = buildIndex(D, S.locale === "en" ? undefined : S.common.eventTypes);
+  cache.set(D, { locale: S.locale, index });
+  return index;
 }
 
 /** Where a result opens. */
