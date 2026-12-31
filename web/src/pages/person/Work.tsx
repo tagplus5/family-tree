@@ -3,15 +3,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useData } from "../../data";
+import { reloadPage, useLabels, useStrings } from "../../i18n";
 import { PersonLink, isUnknown } from "../../lib";
-import { Diff, MEDIA_TYPES, OpText, stripImage } from "../../ops";
+import { Diff, OpText, stripImage } from "../../ops";
 import { useWho } from "../../ui";
-import { reloadPage, usePerson } from "./context";
+import { usePerson } from "./context";
 import { PathChain } from "./Graph";
 import { PlaceOptions, placeRefFor } from "../browse/PlaceOptions";
-import { S } from "../../../../strings/index.ts";
-
-const T = S.person.work;
+import { formatDate } from "../../../../strings/format.ts";
 
 const pickId = (v: string | undefined | null) => (String(v || "").match(/\(([^)]+)\)\s*$/) || [])[1] || null;
 type F = HTMLFormElement;
@@ -37,34 +36,40 @@ export function Work() {
 
 // ---------------------------------------------------------------- relationships
 function Related() {
+  const S = useStrings(), T = S.person.work;
   const { D, account, api } = useData();
   const { id, p, setPath } = usePerson();
-  const [out, setOut] = useState<ReactNode>(null);
-  const rel = useCallback(async (to: string | null) => {
-    try {
-      const from = to ? id : (account && account.personId) || D.home;
-      const target = to || id;
-      if (from === target) { setOut(<p>{T.related.thatsYou}</p>); return; }
-      const r = await api("GET", `graph/path?from=${encodeURIComponent(from)}&to=${encodeURIComponent(target)}`);
-      setOut(r.found ? <>
-        <p><b>{r.label || ""}</b>{r.label ? " · " : ""}{r.sentence || ""}</p>
-        <PathChain path={r} from={from} />
-        {(r.commonAncestors || []).length > 0 && <p className="muted">{T.related.commonAncestors} {r.commonAncestors.map((a: any, i: number) => <span key={i}>{i > 0 && ", "}<PersonLink id={a.id || a} /></span>)}</p>}
-        <button className="linklike" id="w-rel-show" onClick={() => { setPath(r); document.getElementById("w-graph")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{T.related.showInGraph}</button>
-      </> : <p className="muted">{T.related.noConnection}</p>);
-    } catch (e: any) { setOut(<p className="muted">{e.message}</p>); }
-  }, [id, account, D.home, api, setPath]);
-  useEffect(() => { rel(null); }, [rel]);
+  // Keep the submitted query and result when the interface language changes.
+  const [query, setQuery] = useState<{ to: string | null }>({ to: null });
+  const from = query.to ? id : account?.personId || D.home, target = query.to || id;
+  const [out, setOut] = useState<{ raw?: any; error?: string }>({});
+  useEffect(() => {
+    setOut({});
+    if (from === target) return;
+    let current = true;
+    const params = new URLSearchParams({ from, to: target });
+    api("GET", `graph/path?${params}`)
+      .then((raw) => { if (current) setOut({ raw }); }, (e) => { if (current) setOut({ error: e.message }); });
+    return () => { current = false; };
+  }, [api, query, from, target]);
+  const r = out.raw;
   return (
     <section className="card" id="w-rel"><h2>{T.related.title}</h2>
-      <form className="filters" id="w-rel-f" onSubmit={(ev) => { ev.preventDefault(); rel(pickId(val(ev.currentTarget, "to"))); }}>
+      <form className="filters" id="w-rel-f" onSubmit={(ev) => { ev.preventDefault(); setQuery({ to: pickId(val(ev.currentTarget, "to")) }); }}>
         <input name="to" list="w-people" placeholder={T.related.pick} style={{ flex: 1, minWidth: 200 }} /><button className="btn">{T.related.show}</button>
         {D.me && account && account.personId !== id && <button type="button" className="btn" id="w-me" title={T.related.thisIsMeTitle} onClick={async () => {
           if (!confirm(T.related.thisIsMeConfirm(p.name))) return;
           try { await api("PUT", "me/person", { person_id: id }); reloadPage(); } catch (e: any) { alert(e.message); }
         }}>{T.related.thisIsMe}</button>}
       </form>
-      <div id="w-rel-out" className="small">{out}</div>
+      <div id="w-rel-out" className="small">
+        {from === target ? <p>{T.related.thatsYou}</p> : out.error ? <p className="muted">{out.error}</p> : !r ? null : r.found ? <>
+          <p><b>{r.label || ""}</b>{r.label ? " · " : ""}{r.sentence || ""}</p>
+          <PathChain path={r} from={from} />
+          {(r.commonAncestors || []).length > 0 && <p className="muted">{T.related.commonAncestors} {r.commonAncestors.map((a: any, i: number) => <span key={i}>{i > 0 && ", "}<PersonLink id={a.id || a} /></span>)}</p>}
+          <button className="linklike" id="w-rel-show" onClick={() => { setPath(out.raw); document.getElementById("w-graph")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{T.related.showInGraph}</button>
+        </> : <p className="muted">{T.related.noConnection}</p>}
+      </div>
     </section>
   );
 }
@@ -73,6 +78,7 @@ function Related() {
 const EVENT_TYPES = ["Birth", "Baptism", "Christening", "Death", "Burial", "Marriage", "Residence", "Occupation", "Census", "Immigration", "Emigration", "Arrival", "Departure", "Naturalization", "Military", "Education", "Religion", "Event"];
 
 function Editor() {
+  const T = useStrings().person.work;
   const { editor } = useData();
   const { form, openForm, canEdit } = usePerson();
   const verb = canEdit ? T.editor.edit : T.editor.suggest;
@@ -89,11 +95,16 @@ function Editor() {
 }
 
 function EditForm({ kind }: { kind: string }) {
+  const S = useStrings(), T = S.person.work;
+  const { STATUS_LABEL } = useLabels();
   const { D } = useData();
   const { id, p, setPending, openForm } = usePerson();
   const tmpN = useRef(0);
   const F = D.families;
   const facts = (p.events || []).filter((e: any) => e.fid);
+  const [eventId, setEventId] = useState("");
+  const eventType = facts.find((e: any) => e.fid === eventId)?.type;
+  const factLabel = (e: any) => [S.common.eventTypes[e.type] || e.type, e.dateDisplay || e.date, e.place].filter(Boolean).join(" ");
   /** The picked existing person, or a new one (its person.create op comes first). */
   const personOrNew = (f: HTMLFormElement): { pid: string; ops: any[] } => {
     const existing = pickId(val(f, "existing"));
@@ -111,8 +122,12 @@ function EditForm({ kind }: { kind: string }) {
   switch (kind) {
     case "event":
       fields = <>
-        <select name="fid" defaultValue=""><option value="">{T.form.newFact}</option>{facts.map((e: any) => <option key={e.fid} value={e.fid}>{T.form.correct} {e.type} {e.date || ""} {e.place || ""}</option>)}</select>
-        <select name="type">{EVENT_TYPES.map((t) => <option key={t}>{t}</option>)}</select><input name="date" placeholder={T.form.date} /><input name="place" list="w-places" placeholder={T.form.place} title={T.form.placeHelp} /><input name="value" placeholder={T.form.detail} /><input name="note" placeholder={T.form.note} /><label className="small"><input type="checkbox" name="personal" /> {T.form.knowIt}</label><label className="small"><input type="checkbox" name="remove" /> {T.form.removeFact}</label>
+        <select name="fid" value={eventId} onChange={(e) => setEventId(e.target.value)}><option value="">{T.form.newFact}</option>{facts.map((e: any) => <option key={e.fid} value={e.fid}>{T.form.correct} {factLabel(e)}</option>)}</select>
+        <select key={eventId} name="type" defaultValue={eventType || "Birth"}>
+          {eventType && !EVENT_TYPES.includes(eventType) && <option value={eventType}>{S.common.eventTypes[eventType] || eventType}</option>}
+          {EVENT_TYPES.map((t) => <option key={t} value={t}>{S.common.eventTypes[t] || t}</option>)}
+        </select>
+        <input name="date" placeholder={T.form.date} /><input name="place" list="w-places" placeholder={T.form.place} title={T.form.placeHelp} /><input name="value" placeholder={T.form.detail} /><input name="note" placeholder={T.form.note} /><label className="small"><input type="checkbox" name="personal" /> {T.form.knowIt}</label><label className="small"><input type="checkbox" name="remove" /> {T.form.removeFact}</label>
       </>;
       submit = (f) => {
         const fid = val(f, "fid");
@@ -124,6 +139,7 @@ function EditForm({ kind }: { kind: string }) {
         // "I know this myself": the fact cites the editor's own knowledge (the server records who and when)
         const known = el(f, "personal")!.checked ? { personal: true } : null;
         if (fid) {
+          if (ev.type === eventType) delete ev.type;
           const set = Object.fromEntries(Object.entries(ev).filter(([, v]) => v));
           const ops: any[] = Object.keys(set).length ? [{ op: "event.update", entity: "person", id, fid, set }] : [];
           if (known) ops.push({ op: "citation.add", entity: "person", id, fid, citation: known });
@@ -183,7 +199,7 @@ function EditForm({ kind }: { kind: string }) {
       break;
     case "review":
       fields = <>
-        <select name="fid">{facts.map((e: any) => <option key={e.fid} value={e.fid}>{e.type} {e.date || ""} {e.place || ""}{e.review ? ` · ${e.review.status}` : ""}</option>)}</select>
+        <select name="fid">{facts.map((e: any) => <option key={e.fid} value={e.fid}>{factLabel(e)}{e.review ? ` · ${STATUS_LABEL[e.review.status] || e.review.status}` : ""}</option>)}</select>
         <select name="status"><option value="verified">{T.form.statuses.verified}</option><option value="disputed">{T.form.statuses.disputed}</option><option value="unverified">{T.form.statuses.unverified}</option></select><input name="note" placeholder={T.form.howChecked} style={{ flex: 1 }} /><input name="url" placeholder={T.form.recordLink} />
       </>;
       submit = (f) => {
@@ -203,6 +219,8 @@ function EditForm({ kind }: { kind: string }) {
 }
 
 function PhotoUpload() {
+  const S = useStrings(), T = S.person.work;
+  const { MEDIA_TYPES } = useLabels();
   const { tree } = useData();
   const { id, setPending, openForm } = usePerson();
   return <>
@@ -210,7 +228,7 @@ function PhotoUpload() {
       ev.preventDefault();
       const f = ev.currentTarget, file = await stripImage(el(f, "file")!.files![0]);
       try {
-        const r = await fetch(`api/media/upload?tree=${encodeURIComponent(tree as string)}&name=${encodeURIComponent(file.name)}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": file.type }, body: file });
+        const r = await fetch(`api/media/upload?tree=${encodeURIComponent(tree as string)}&name=${encodeURIComponent(file.name)}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": file.type, "X-UI-Locale": S.locale }, body: file });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || T.photo.failed(r.status));
         setPending((cur) => [...cur, { op: "media.attach", person: id, file: d.key, caption: val(f, "caption") || undefined, type: val(f, "type") || undefined, date: val(f, "date") || undefined, place: val(f, "place") || undefined, portrait: el(f, "portrait")!.checked || undefined }]);
@@ -228,6 +246,7 @@ function PhotoUpload() {
 
 /** The pending changes, previewed as a diff of the records they touch, saved together with a reason. */
 function Pending() {
+  const T = useStrings().person.work;
   const { api } = useData();
   const { pending, setPending, meta, reason, setReason, src, setSrc, scrollTick, canEdit } = usePerson();
   const [diff, setDiff] = useState<{ touched?: any[]; error?: string } | null>(null);
@@ -245,7 +264,7 @@ function Pending() {
     <div id="w-pending" ref={box}>
       <div className="pending"><h3>{canEdit ? T.pending.toSave(pending.length) : T.pending.toSuggest(pending.length)}</h3>
         <ol>{pending.map((o, i) => <li key={i}><OpText o={o} /> <button className="linklike" data-undo={i} onClick={() => setPending((cur) => cur.filter((_, j) => j !== i))}>{T.pending.remove}</button></li>)}</ol>
-        {meta.resolves.size > 0 && <p className="small">{T.pending.resolves([...meta.resolves].map((x) => `#${x}`).join(", "))}</p>}
+        {meta.resolves.size > 0 && <p className="small">{T.pending.resolves([...meta.resolves])}</p>}
         <details open><summary className="small">{T.pending.whatWillChange}</summary>
           <div id="w-diff" className="small muted">{!diff ? T.pending.working : diff.error ? <span className="sev-error">{T.pending.cantApply(diff.error)}</span> : <Diff changes={diff.touched} />}</div></details>
         <form id="w-save" className="filters" onSubmit={async (ev) => {
@@ -271,6 +290,7 @@ function Pending() {
 
 // ---------------------------------------------------------------- comments
 function Comments() {
+  const S = useStrings(), T = S.person.work;
   const { D, editor, api } = useData();
   const { id, p, commentBox } = usePerson();
   const who = useWho();
@@ -280,12 +300,13 @@ function Comments() {
     catch (e: any) { setState({ error: e.message }); }
   }, [api, id]);
   useEffect(() => { load(); }, [load]);
-  const factName = (fid: string) => { const e = (p.events || []).find((x: any) => x.fid === fid); return e ? `${e.type} ${e.dateDisplay || e.date || ""}` : fid; };
+  const factLabel = (e: any) => [S.common.eventTypes[e.type] || e.type, e.dateDisplay || e.date].filter(Boolean).join(" ");
+  const factName = (fid: string) => { const e = (p.events || []).find((x: any) => x.fid === fid); return e ? factLabel(e) : fid; };
   return (
     <section className="card" id="w-comments"><h2>{T.comments.title}</h2>
       <div id="w-c-out" className="small">
         {state.error ? <p className="muted">{state.error}</p> : !state.comments ? null : state.comments.length ? state.comments.map((m) => (
-          <div key={m.id} className={`comment${m.resolved_at ? " resolved" : ""}`}><span className="muted">{who(m.author)} · {m.created_at.slice(0, 10)}{m.fid ? T.comments.on(factName(m.fid)) : ""}</span><div>{m.body}</div>
+          <div key={m.id} className={`comment${m.resolved_at ? " resolved" : ""}`}><span className="muted">{who(m.author)} · {formatDate(S.locale, m.created_at)}{m.fid ? T.comments.on(factName(m.fid)) : ""}</span><div>{m.body}</div>
             {!m.resolved_at && (editor || (D.me && m.author === D.me.principal)) ? <button className="linklike" data-resolve={m.id} onClick={async () => { try { await api("POST", `comments/${m.id}/resolve`); } catch (e: any) { alert(e.message); } load(); }}>{T.comments.resolve}</button> : m.resolved_at ? <span className="muted">{T.comments.resolved}</span> : null}</div>
         )) : <p className="muted">{T.comments.none}</p>}
       </div>
@@ -294,7 +315,7 @@ function Comments() {
         const f = ev.currentTarget;
         try { await api("POST", "comments", { type: "person", id, fid: val(f, "fid") || undefined, body: val(f, "body") }); f.reset(); load(); } catch (e: any) { alert(e.message); }
       }}>
-        <select name="fid" defaultValue=""><option value="">{T.comments.aboutPerson}</option>{(p.events || []).filter((e: any) => e.fid).map((e: any) => <option key={e.fid} value={e.fid}>{e.type} {e.dateDisplay || e.date || ""}</option>)}</select>
+        <select name="fid" defaultValue=""><option value="">{T.comments.aboutPerson}</option>{(p.events || []).filter((e: any) => e.fid).map((e: any) => <option key={e.fid} value={e.fid}>{factLabel(e)}</option>)}</select>
         <input name="body" ref={commentBox} placeholder={T.comments.placeholder} style={{ flex: 1, minWidth: 200 }} /><button className="btn">{T.comments.post}</button>
       </form>
     </section>
@@ -302,8 +323,8 @@ function Comments() {
 }
 
 // ---------------------------------------------------------------- history
-const OPS: Record<string, string> = T.history.ops;
 function History() {
+  const S = useStrings(), T = S.person.work;
   const { editor, api } = useData();
   const { id } = usePerson();
   const who = useWho();
@@ -318,7 +339,7 @@ function History() {
     <section className="card" id="w-history"><h2>{T.history.title}</h2>
       <div id="w-h-out" className="small">
         {state.error ? <p className="muted">{state.error}</p> : !h ? <p className="muted">{T.history.loading}</p> : h.length ? <ul className="history">{h.map((b, i) => (
-          <li key={i}><div><span className="muted">{b.at.slice(0, 16).replace("T", " ")} · {who(b.actor)}{b.on_behalf_of ? T.history.onBehalfOf(who(b.on_behalf_of)) : ""}{b.proposal ? T.history.suggestion(b.proposal) : ""}</span> <b>{OPS[b.op] || b.op}</b>{b.reason ? `: ${b.reason}` : ""}
+          <li key={i}><div><span className="muted">{formatDate(S.locale, b.at, true)} · {who(b.actor)}{b.on_behalf_of ? T.history.onBehalfOf(who(b.on_behalf_of)) : ""}{b.proposal ? T.history.suggestion(b.proposal) : ""}</span> <b>{T.history.ops[b.op] || S.common.fields[b.op] || b.op}</b>{b.reason ? `: ${b.reason}` : ""}
             {editor && b.batch && b.op !== "revert" && b.op !== "import" && <> <button className="linklike" data-revert={b.batch} onClick={async () => {
               if (!confirm(T.history.undoConfirm)) return;
               try { await api("POST", `changes/${b.batch}/revert`); reloadPage(); }
@@ -326,7 +347,7 @@ function History() {
             }}>{T.history.undo}</button></>}</div>
             <details><summary className="small">{T.history.details}</summary>{b.entities.some((e: any) => e.before !== undefined || e.after !== undefined)
               ? <Diff changes={b.entities.map((e: any) => ({ type: e.type, id: e.id, before: e.before, after: e.after }))} />
-              : <span className="muted">({b.entities.map((e: any) => `${e.change} ${e.type}`).join(", ")})</span>}</details></li>
+              : <span className="muted">({b.entities.map((e: any) => `${S.common.fields[e.type] || e.type} · ${S.common.fields[e.change] || e.change}`).join(", ")})</span>}</details></li>
         ))}</ul> : <p className="muted">{T.history.none}</p>}
       </div>
     </section>
@@ -334,8 +355,8 @@ function History() {
 }
 
 // ---------------------------------------------------------------- cloud research runs for this person
-const STATE: Record<string, string> = T.runStates;
 function AiResearch() {
+  const S = useStrings(), T = S.person.work;
   const { api } = useData();
   const { id, p } = usePerson();
   const [state, setState] = useState<{ runs?: any[]; error?: string }>({});
@@ -352,15 +373,15 @@ function AiResearch() {
         try { await api("POST", "agent/runs", { person: id, instructions: val(f, "instructions") || undefined }); f.reset(); load(); } catch (e: any) { alert(e.message); }
       }}><input name="instructions" placeholder={T.ai.placeholder} style={{ flex: 1, minWidth: 220 }} /><button className="btn primary">{T.ai.start}</button></form>
       <div id="w-ai-out" className="small">{state.error ? state.error : state.runs && state.runs.length > 0 && <>
-        <ul>{state.runs.slice(0, 5).map((r, i) => <li key={i}>{r.created_at.slice(0, 10)} · {STATE[r.status]}{r.proposals.length > 0 && <> · <Link to="/research/queue">{T.suggestions(r.proposals)}</Link></>}{r.error && <> · <span className="muted">{r.error}</span></>}</li>)}</ul>
+        <ul>{state.runs.slice(0, 5).map((r, i) => <li key={i}>{formatDate(S.locale, r.created_at)} · {T.runStates[r.status] || r.status}{r.proposals.length > 0 && <> · <Link to="/research/queue">{T.suggestions(r.proposals)}</Link></>}{r.error && <> · <span className="muted">{r.error}</span></>}</li>)}</ul>
         <Link to="/research/agents">{T.allRuns}</Link></>}</div>
     </section>
   );
 }
 
 // ---------------------------------------------------------------- Sherlock: relatives not yet in the tree (#44)
-const LOOKING: [string, string][] = Object.entries(T.relatives.looking);
 function FindRelatives() {
+  const S = useStrings(), T = S.person.work;
   const { api } = useData();
   const { id, p } = usePerson();
   const [looking, setLooking] = useState("any");
@@ -380,14 +401,14 @@ function FindRelatives() {
           f.reset(); setLooking("any"); load();
         } catch (e: any) { alert(e.message); }
       }}>
-        <label className="small">{T.relatives.lookingFor} <select name="looking_for" value={looking} onChange={(e) => setLooking(e.target.value)}>{LOOKING.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="small">{T.relatives.lookingFor} <select name="looking_for" value={looking} onChange={(e) => setLooking(e.target.value)}>{Object.entries(T.relatives.looking).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         {looking === "named" && <input name="named" required placeholder={T.relatives.named} style={{ flex: "1 1 180px" }} />}
         <input name="hints" placeholder={T.relatives.hints} style={{ flex: "2 1 220px" }} />
         <label className="small">{T.relatives.depth} <select name="depth" defaultValue="1"><option value="1">{T.relatives.oneGeneration}</option><option value="2">{T.relatives.twoGenerations}</option></select></label>
         <button className="btn primary">{T.relatives.submit}</button>
       </form>
       <div id="w-relatives-out" className="small">{state.error ? state.error : state.runs && state.runs.length > 0 && <>
-        <ul>{state.runs.slice(0, 5).map((r, i) => <li key={i}>{r.created_at.slice(0, 10)} · {STATE[r.status]}{r.report && r.report.candidates ? T.relatives.found(r.report.candidates.length) : ""}{r.proposals.length > 0 && <> · <Link to="/research/queue">{T.suggestions(r.proposals)}</Link></>}{r.error && <> · <span className="muted">{r.error}</span></>}</li>)}</ul>
+        <ul>{state.runs.slice(0, 5).map((r, i) => <li key={i}>{formatDate(S.locale, r.created_at)} · {T.runStates[r.status] || r.status}{r.report && r.report.candidates ? T.relatives.found(r.report.candidates.length) : ""}{r.proposals.length > 0 && <> · <Link to="/research/queue">{T.suggestions(r.proposals)}</Link></>}{r.error && <> · <span className="muted">{r.error}</span></>}</li>)}</ul>
         <Link to="/research/agents">{T.allRuns}</Link></>}</div>
     </section>
   );

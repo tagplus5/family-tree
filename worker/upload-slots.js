@@ -7,14 +7,14 @@
 // /upload/* has to be reachable without a Cloudflare Access sign-in (a Bypass application on that path), because a
 // command-line tool in the AI's workspace has no Access session. The token is the credential: 32 random bytes, only
 // its hash stored, good for one upload within SLOT_MINUTES, and the member's access is checked again when it's used.
-import { S } from "../strings/index.ts";
+import { api } from "../strings/en/api.ts";
 import { now } from "./db.js";
 import { FILE_LIMIT } from "./documents.ts";
 import { stripImageMetadata } from "./image-meta.js";
 import { sniffType } from "./media-types.js";
 export { sniffType };
 
-const L = S.api.uploadLinks;
+const L = api.uploadLinks;
 export const SLOT_MINUTES = 15;
 const MAX_OPEN = 50; // unused, unexpired links per member
 export const isUploadPath = (p) => /^\/upload\/[\w-]{20,}$/.test(p);
@@ -74,14 +74,14 @@ export async function handleUpload(request, env, deps) {
   let res;
   try {
     const raw = await readBody(request);
-    if (raw === null) { await release(); return json({ error: S.api.uploads.tooLarge }, 413); }
-    if (!raw.byteLength) { await release(); return json({ error: S.api.uploads.emptyFile }, 400); }
+    if (raw === null) { await release(); return json({ error: api.uploads.tooLarge }, 413); }
+    if (!raw.byteLength) { await release(); return json({ error: api.uploads.emptyFile }, 400); }
     const bytes = stripImageMetadata(raw);
     const p = JSON.parse(slot.params);
     const qs = (o) => "?" + new URLSearchParams(Object.entries({ ...o, tree: slot.tree_id }).filter(([, v]) => v)).toString();
     if (slot.kind === "photo") {
       const type = sniffType(bytes);
-      if (!type) { await release(); return json({ error: S.api.uploads.fileType }, 415); }
+      if (!type) { await release(); return json({ error: api.uploads.fileType }, 415); }
       res = await deps.run(slot.principal, `/api/media/upload${qs({ name: p.name })}`, bytes, { "Content-Type": type });
     } else {
       res = await deps.run(slot.principal, `/api/attachments${qs({ person: p.people.join(","), type: "attachment", source: p.source })}`, bytes, {

@@ -15,8 +15,8 @@ const SITE_DIRS = ["web/src"], WORKER_FILES = ["worker", "worker/agent"];
 const ATTRS = new Set(["title", "placeholder", "aria-label", "alt", "label", "aria-description"]);
 const SKIP_ATTRS = new Set(["className", "style", "key", "id", "href", "to", "type", "name", "rel", "target", "role", "htmlFor", "pattern", "inputMode", "autoComplete", "accept", "method", "d", "transform", "viewBox", "fill", "stroke", "data-pa", "lang"]);
 const SQL = /^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|WITH|PRAGMA|ALTER|DROP|REPLACE)\b/i;
-const letters = (s) => /[A-Za-z]{2,}/.test(s);
-const prose = (s) => letters(s) && !SQL.test(s) && (/\s\S/.test(s.trim()) && (/^[A-Z“"‘']/.test(s.trim()) || /[.?!:…)]$/.test(s.trim())));
+const letters = (s) => /\p{L}{2,}/u.test(s);
+const prose = (s) => letters(s) && !SQL.test(s) && (/\s\S/.test(s.trim()) && (/^[\p{Lu}“"‘'«¿¡]/u.test(s.trim()) || /[.?!:…)]$/.test(s.trim())));
 
 function files(dir, exts) {
   const abs = join(ROOT, dir);

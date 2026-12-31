@@ -17,7 +17,7 @@ import { fail, json } from "../http.js";
 import { applyAndCommit, revertBatch, isConflict, newBatchId } from "../store.js";
 import { settings, agentsEnabled, checkDaily, BudgetError } from "./config.js";
 import { agentsFetch } from "./routes.js";
-import { S } from "../../strings/index.ts";
+import { S } from "../messages.js";
 import { CHAT_PATH, ASSISTANT, chatOut, changeOut, loadChat, chatScope, checkChange, pageSnapshot, pageContext, composeMessage, stripContext } from "./chat.js";
 
 const MAX_TEXT = 4000;
@@ -70,7 +70,7 @@ export async function createChat(c, d, { grantOrFail }) {
 function viewMessages(snap) {
   const out = [];
   for (const m of snap.messages || []) {
-    if (m.settlement) { out.push({ id: m.id, role: "notice", text: m.settlement.outcome === "aborted" ? S.api.chat.stopped : S.api.chat.replyFailed }); continue; }
+    if (m.settlement) { out.push({ id: m.id, role: "notice", notice: m.settlement.outcome === "aborted" ? "stopped" : "replyFailed" }); continue; }
     if (m.display !== "visible") continue;
     const text = (m.parts || []).filter((p) => p.type === "text").map((p) => p.text).join("");
     if (m.role === "user") out.push({ id: m.id, role: "user", text: stripContext(text), at: m.timestamp });

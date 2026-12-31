@@ -3,24 +3,22 @@
 import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { useData } from "../../data";
-import { isUnknown, PersonLink, useTitle, years } from "../../lib";
+import { useLabels, useStrings } from "../../i18n";
+import { isUnknown, PersonLink, useTitle } from "../../lib";
 import { Inline } from "../../StoryText";
 import { byBirth, findingsFor } from "../../tree";
 import { Finding, Issue, Linkify, StatusBadge } from "../../ui";
 import { AgentRuns } from "./AgentRuns";
 import { Queue } from "./Queue";
 import { Todos } from "./Todos";
-import { S } from "../../../../strings/index.ts";
 
-const R_ = S.research;
-const ISSUE_LABELS: Record<string, string> = R_.review.issueLabels;
 const SEVERITY = ["error", "warn", "info"];
 const PRIORITY: Record<string, number> = { high: 0, medium: 1, low: 2 };
 const KIND_ORDER: Record<string, number> = { correction: 0, "data-error": 0, conflict: 1, "new-person": 2, "new-fact": 3, confirmed: 4 };
 
-const O = R_.overview;
-
 function Overview() {
+  const O = useStrings().research.overview;
+  const { FINDING_KINDS } = useLabels();
   const { D, live, editor, tree, account } = useData();
   const R: any = D.research, findings: any[] = R.findings || [], todos: any[] = R.todo || [], issues: any[] = (D as any).issues || [];
   const k: Record<string, number> = {};
@@ -29,7 +27,7 @@ function Overview() {
     <>
       <div className="prose"><p>{O.intro}</p></div>
       <div className="grid g4">
-        <div className="card"><div className="eyebrow">{O.findings.title}</div><div className="stat"><b>{findings.length}</b></div><p className="small">{Object.entries(k).map(([a, b]) => `${b} ${a}`).join(" · ") || O.findings.none}</p><Link className="small" to="/research/findings">{O.findings.link}</Link></div>
+        <div className="card"><div className="eyebrow">{O.findings.title}</div><div className="stat"><b>{findings.length}</b></div><p className="small">{Object.entries(k).map(([a, b]) => `${FINDING_KINDS[a] || a}: ${b}`).join(" · ") || O.findings.none}</p><Link className="small" to="/research/findings">{O.findings.link}</Link></div>
         <div className="card"><div className="eyebrow">{O.problems.title}</div><div className="stat"><b>{issues.filter((i) => i.severity === "error").length}</b></div><p className="small">{O.problems.detail(issues.filter((i) => i.severity === "warn").length)}</p><Link className="small" to="/research/review">{O.problems.link}</Link></div>
         <div className="card"><div className="eyebrow">{O.tasks.title}</div><div className="stat"><b>{todos.length}</b></div><p className="small">{O.tasks.high(todos.filter((t) => t.priority === "high").length)}</p><Link className="small" to="/research/todo">{O.tasks.link}</Link></div>
         <div className="card"><div className="eyebrow">{O.sources.title}</div><div className="stat"><b>{Object.keys(D.sources).length}</b></div><p className="small">{O.sources.detail}</p><Link className="small" to="/sources">{O.sources.link}</Link></div>
@@ -47,13 +45,15 @@ function Overview() {
 }
 
 function Review() {
+  const { intro, issueLabels } = useStrings().research.review;
+  const ISSUE_LABELS: Record<string, string> = issueLabels;
   const { D } = useData();
   const issues: any[] = (D as any).issues || [];
   const groups: Record<string, any[]> = {};
   issues.forEach((i) => (groups[i.kind] = groups[i.kind] || []).push(i));
   return (
     <>
-      <p className="muted">{R_.review.intro.before} <code>{R_.review.intro.code}</code> {R_.review.intro.after}</p>
+      <p className="muted">{intro.before} <code>{intro.code}</code> {intro.after}</p>
       {Object.entries(groups).sort((a, b) => SEVERITY.indexOf(a[1][0].severity) - SEVERITY.indexOf(b[1][0].severity)).map(([k, list]) => (
         <section key={k} className="card" style={{ marginBottom: 14 }}><h3>{ISSUE_LABELS[k] || k} <span className="count">{list.length}</span></h3>{list.map((i, j) => <Issue key={j} i={i} />)}</section>
       ))}
@@ -61,9 +61,9 @@ function Review() {
   );
 }
 
-const F = R_.findings;
-
 function Findings() {
+  const F = useStrings().research.findings;
+  const { FINDING_KINDS } = useLabels();
   const { D } = useData();
   const R: any = D.research, findings: any[] = R.findings || [];
   const [k, setK] = useState(""), [b, setB] = useState(""), [c, setC] = useState("");
@@ -72,9 +72,9 @@ function Findings() {
   return (
     <>
       <div className="filters">
-        <select id="ff-k" value={k} onChange={(e) => setK(e.target.value)}><option value="">{F.allKinds}</option>{[...new Set(findings.map((f) => f.kind))].map((x) => <option key={x}>{x}</option>)}</select>
-        <select id="ff-b" value={b} onChange={(e) => setB(e.target.value)}><option value="">{F.allBranches}</option>{(R.branches || []).map((x: any) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
-        <select id="ff-c" value={c} onChange={(e) => setC(e.target.value)}><option value="">{F.anyConfidence}</option><option value="high">{F.confidence.high}</option><option value="medium">{F.confidence.medium}</option><option value="low">{F.confidence.low}</option></select>
+        <select id="ff-k" aria-label={F.allKinds} value={k} onChange={(e) => setK(e.target.value)}><option value="">{F.allKinds}</option>{[...new Set(findings.map((f) => f.kind))].map((x) => <option key={x} value={x}>{FINDING_KINDS[x] || x}</option>)}</select>
+        <select id="ff-b" aria-label={F.allBranches} value={b} onChange={(e) => setB(e.target.value)}><option value="">{F.allBranches}</option>{(R.branches || []).map((x: any) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+        <select id="ff-c" aria-label={F.anyConfidence} value={c} onChange={(e) => setC(e.target.value)}><option value="">{F.anyConfidence}</option><option value="high">{F.confidence.high}</option><option value="medium">{F.confidence.medium}</option><option value="low">{F.confidence.low}</option></select>
       </div>
       <div id="ff-out">{list.length ? list.map((f, i) => <Finding key={f.id ?? i} f={f} />) : <div className="empty">{F.noMatch}</div>}</div>
     </>
@@ -85,12 +85,12 @@ function Findings() {
 function StaticTodos() {
   const { D } = useData();
   const todos: any[] = (D.research as any).todo || [];
-  const T = R_.staticTodos;
+  const S = useStrings(), T = S.research.staticTodos;
   if (!todos.length) return <div className="empty">{T.empty}</div>;
   return (
     <div className="table-wrap"><table className="data stack"><thead><tr><th>{T.head.priority}</th><th>{T.head.person}</th><th>{T.head.task}</th><th>{T.head.where}</th></tr></thead><tbody>
       {todos.slice().sort((a, b) => PRIORITY[a.priority] - PRIORITY[b.priority]).map((t, i) => (
-        <tr key={t.id ?? i}><td className={`prio-${t.priority}`}>{t.priority}</td><td>{t.person && D.people[t.person] ? <PersonLink id={t.person} /> : "—"}</td><td>{t.task}</td><td className="small"><Linkify text={t.where || ""} /></td></tr>
+        <tr key={t.id ?? i}><td className={`prio-${t.priority}`}>{S.common.priority[t.priority] || t.priority}</td><td>{t.person && D.people[t.person] ? <PersonLink id={t.person} /> : "—"}</td><td>{t.task}</td><td className="small"><Linkify text={t.where || ""} /></td></tr>
       ))}
     </tbody></table></div>
   );
@@ -98,7 +98,8 @@ function StaticTodos() {
 
 function Verification() {
   const { D, people } = useData();
-  const V = R_.verification;
+  const V = useStrings().research.verification;
+  const { years } = useLabels();
   const list = people.filter((p: any) => !isUnknown(p) && p.direct).sort((a: any, b: any) => a.generation - b.generation || byBirth(D)(a.id, b.id));
   return (
     <>
@@ -114,6 +115,7 @@ function Verification() {
 }
 
 export function Research() {
+  const R_ = useStrings().research;
   const { tab: t } = useParams();
   const tab = t || "overview";
   const { D, live, ai } = useData();

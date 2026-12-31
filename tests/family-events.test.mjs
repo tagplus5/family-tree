@@ -4,7 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { familyEvents, lifeWindow, relationWord } from "../web/src/familyEvents.ts";
+import { person } from "../strings/en/person.ts";
 
+const T = person.familyEvents;
 const NOW = new Date(2026, 0, 15);
 const day = (y, m = 6, d = 15) => ({ date: `${d} ${m} ${y}`, sort: y * 10000 + m * 100 + d, place: "Example Town" });
 
@@ -36,17 +38,36 @@ function fixture() {
   };
   return { people, families, research: {}, sources: {}, media: {}, home: "P1", generated: "" };
 }
-const labels = (D, id = "P1") => familyEvents(D, id, NOW).map((e) => `${e.label}${e.who ? ` ${e.who}` : ""}${e.partner ? ` to ${e.partner}` : ""}`);
+const labels = (D, id = "P1") => familyEvents(D, id, T, NOW).map((e) => `${e.label}${e.who ? ` ${e.who}` : ""}${e.partner ? ` to ${e.partner}` : ""}`);
 
 test("relation words follow the relative's recorded sex", () => {
   const cases = { parent: ["Father", "Mother", "Parent"], sibling: ["Brother", "Sister", "Sibling"], "half-sibling": ["Half-brother", "Half-sister", "Half-sibling"],
     spouse: ["Husband", "Wife", "Spouse"], child: ["Son", "Daughter", "Child"] };
   for (const [role, [m, f, u]] of Object.entries(cases)) {
-    assert.equal(relationWord(role, "M"), m);
-    assert.equal(relationWord(role, "F"), f);
-    assert.equal(relationWord(role, "U"), u);
-    assert.equal(relationWord(role, undefined), u);
+    assert.equal(relationWord(T, role, "M"), m);
+    assert.equal(relationWord(T, role, "F"), f);
+    assert.equal(relationWord(T, role, "U"), u);
+    assert.equal(relationWord(T, role, undefined), u);
   }
+});
+
+test("the active catalog controls relation words and event labels without changing the underlying events", async () => {
+  const D = fixture();
+  D.families.F1.events[0].sort = 19010615;
+  D.families.F1.events[0].dateDisplay = "1901";
+  const original = familyEvents(D, "P1", T, NOW);
+  const records = (events) => events.map(({ label, ...record }) => record);
+  for (const locale of ["ru", "uk", "es"]) {
+    const alt = (await import(`../strings/${locale}/person.ts`)).person.familyEvents;
+    const translated = familyEvents(D, "P1", alt, NOW);
+    assert.deepEqual(records(translated), records(original));
+    assert.ok(translated.every((e, i) => e.label !== original[i].label), locale);
+    assert.deepEqual(translated.filter((e) => e.who === "SON").map((e) => e.label), [alt.born(alt.words.child[0]), alt.married(alt.words.child[0])]);
+    assert.equal(translated.find((e) => e.who === "KID").label, alt.born(alt.words.child[2]));
+    assert.equal(translated.find((e) => e.who === "OLDER").label, alt.died(alt.words.sibling[1]));
+    assert.equal(translated.find((e) => !e.who).label, alt.parentsMarried);
+  }
+  assert.deepEqual(familyEvents(D, "P1", T, NOW), original);
 });
 
 test("only events within the person's lifetime, in date order", () => {
@@ -88,12 +109,12 @@ test("the window: birth to death, today if living, last dated event otherwise", 
   assert.deepEqual(lifeWindow(D, "P1", NOW), [19000615, 19350615], "dead with no death date: up to the last dated event");
   D.people.P1.birth = null;
   assert.equal(lifeWindow(D, "P1", NOW), null);
-  assert.deepEqual(familyEvents(D, "P1", NOW), [], "no birth date: nothing is guessed");
+  assert.deepEqual(familyEvents(D, "P1", T, NOW), [], "no birth date: nothing is guessed");
 });
 
 test("undated events are left out; date qualifiers are kept", () => {
   const D = fixture();
-  const ev = familyEvents(D, "P1", NOW);
+  const ev = familyEvents(D, "P1", T, NOW);
   assert.ok(!ev.some((e) => e.who === "UNDATED"), "a birth with no usable date is left out");
   assert.ok(!ev.some((e) => e.who === "OLDER" && /married/.test(e.label)), "an undated marriage is left out");
   assert.equal(ev.find((e) => e.who === "KID").dateDisplay, "c. 1932");
@@ -103,11 +124,11 @@ test("undated events are left out; date qualifiers are kept", () => {
 
 test("half-siblings come from a parent's other families; full siblings stay full", () => {
   const D = fixture();
-  const ev = familyEvents(D, "P1", NOW);
+  const ev = familyEvents(D, "P1", T, NOW);
   assert.equal(ev.find((e) => e.who === "HALF").label, "Half-sister born");
   // a child of both the person's parents' family and another family of one parent is a full sibling
   D.families.F2.children.push("YOUNGER"); D.people.YOUNGER.famc.push("F2");
-  assert.equal(familyEvents(D, "P1", NOW).find((e) => e.who === "YOUNGER").label, "Brother born");
+  assert.equal(familyEvents(D, "P1", T, NOW).find((e) => e.who === "YOUNGER").label, "Brother born");
 });
 
 test("parents marrying during the person's life is one row, and the person's own marriage isn't repeated", () => {
@@ -128,7 +149,7 @@ test("a view that hides living people: hidden relatives produce no rows", () => 
   assert.ok(l.includes("Son married SON"), "the visible relative's marriage stays, with no partner named");
   // a stale id that isn't in the tree is ignored
   D.families.F1.children.push("GONE");
-  assert.doesNotThrow(() => familyEvents(D, "P1", NOW));
+  assert.doesNotThrow(() => familyEvents(D, "P1", T, NOW));
 });
 
 test("names-only and anonymous views: private living relatives produce no rows, nor do their marriages", () => {

@@ -3,19 +3,19 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { branchColor, PersonLink, useTitle } from "../lib";
-import { eventLabel, spousesOf } from "../tree";
+import { spousesOf } from "../tree";
 import { useBranchStyle } from "../ui";
 import { useBrowse, type ContextRow } from "./browse/shared";
 import { PlaceSelect } from "./browse/PlaceSelect";
 import { inPlace, placeIndex, placeOfEvent } from "../places";
-import { S } from "../../../strings/index.ts";
-
-const T = S.browse.timeline;
+import { useLabels, useStrings } from "../i18n";
 
 const TYPES = new Set(["Birth", "Death", "Arrival", "Marriage", "Military", "NaturalizationPetition"]);
 interface Row { sort: number; date?: string; body: ReactNode; br?: string; ctx?: boolean }
 
 export function Timeline() {
+  const S = useStrings(), T = S.browse.timeline;
+  const { eventLabel } = useLabels();
   useTitle(T.title);
   const { D, people, branches } = useBrowse();
   const bstyle = useBranchStyle();
@@ -24,12 +24,12 @@ export function Timeline() {
   const go = (patch: Record<string, string>) => { const ps = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) if (v) ps.set(k, v); else ps.delete(k); setParams(ps, { replace: true }); };
   const rows = useMemo(() => {
     const rows: Row[] = [];
-    const keys = inPlace(D, people, place), built = placeIndex(D, people);
+    const built = placeIndex(D, people, S.locale), keys = inPlace(D, built, place);
     const here = (e: any) => !keys || keys.has(placeOfEvent(built, e) || "");
     for (const p of people) {
       if (scope === "direct" && !p.direct) continue;
       for (const e of p.events) if (TYPES.has(e.type) && e.sort && !e.misfiled && here(e))
-        rows.push({ sort: e.sort, date: e.dateDisplay, body: <><PersonLink id={p.id} /> — {eventLabel(e).toLowerCase()}{e.place ? `, ${e.place}` : ""}</>, br: p.branch });
+        rows.push({ sort: e.sort, date: e.dateDisplay, body: <><PersonLink id={p.id} /> — {eventLabel(e).toLocaleLowerCase(S.locale)}{e.place ? `, ${e.place}` : ""}</>, br: p.branch });
     }
     const seenFam = new Set<string>();
     for (const p of people) {
@@ -44,14 +44,14 @@ export function Timeline() {
     if (!keys) for (const c of ((D.research as any).context || []) as ContextRow[])
       rows.push({ sort: c.year * 10000 + (c.month || 6) * 100 + 15, date: String(c.year), body: <><b>{c.title}</b>{c.text ? ` — ${c.text}` : ""}</>, ctx: true });
     return rows.sort((a, b) => a.sort - b.sort);
-  }, [D, people, scope, place]);
+  }, [D, people, scope, place, eventLabel, S.locale, T.married]);
 
   let dec: number | null = null;
   return (
     <div className="wrap page"><h1>{T.title}</h1>
-      <div className="filters"><div className="seg">
-        <button data-s="direct" className={scope === "direct" ? "on" : ""} onClick={() => go({ scope: "direct" })}>{T.direct}</button>
-        <button data-s="all" className={scope === "all" ? "on" : ""} onClick={() => go({ scope: "all" })}>{T.everyone}</button>
+      <div className="filters"><div className="seg" role="group" aria-label={T.scope}>
+        <button data-s="direct" aria-pressed={scope === "direct"} className={scope === "direct" ? "on" : ""} onClick={() => go({ scope: "direct" })}>{T.direct}</button>
+        <button data-s="all" aria-pressed={scope === "all"} className={scope === "all" ? "on" : ""} onClick={() => go({ scope: "all" })}>{T.everyone}</button>
       </div>
         <PlaceSelect value={place} onChange={(k) => go({ place: k })} />
         {!place && <span className="small muted">{T.hint}</span>}</div>

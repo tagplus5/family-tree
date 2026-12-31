@@ -1,6 +1,7 @@
 // A Leaflet map in a div: loads Leaflet (leaflet.ts), creates the map, keeps OpenStreetMap tiles in step with the
 // light/dark theme (the Shell's `themechange` event), resizes with its box, and removes itself on unmount.
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { useStrings } from "../../i18n";
 import { loadLeaflet } from "./leaflet";
 
 export const isDark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark"; // strings-ok (a media query)
@@ -16,6 +17,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 export interface LeafletMap { L: any; map: any; layer: any }
 
 export function useLeaflet(box: RefObject<HTMLDivElement | null>, options: Record<string, unknown> = {}) {
+  const S = useStrings();
+  const T = S.places.map;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [dark, setDark] = useState(isDark);
   const ref = useRef<LeafletMap | null>(null);
@@ -28,9 +31,9 @@ export function useLeaflet(box: RefObject<HTMLDivElement | null>, options: Recor
 
   useEffect(() => {
     let gone = false, ro: ResizeObserver | null = null;
-    loadLeaflet().then((L) => {
+    loadLeaflet(S.browse.map.leafletFailed).then((L) => {
       if (gone || !box.current) return;
-      const map = L.map(box.current, { worldCopyJump: true, ...options }).setView([45, -30], 3);
+      const map = L.map(box.current, { worldCopyJump: true, ...options, zoomControl: false }).setView([45, -30], 3);
       ref.current = { L, map, layer: L.layerGroup().addTo(map) };
       ro = new ResizeObserver(() => { if (ref.current) map.invalidateSize(false); });
       ro.observe(box.current);
@@ -45,10 +48,22 @@ export function useLeaflet(box: RefObject<HTMLDivElement | null>, options: Recor
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Keep the map and its current view while replacing Leaflet's default, English-only controls.
   useEffect(() => {
     const M = ref.current;
     if (status !== "ready" || !M) return;
-    const tiles = M.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 19, className: dark ? "tiles-dark" : "tiles-light" }).addTo(M.map); // strings-ok (attribution)
+    const zoom = options.zoomControl === false ? null : M.L.control.zoom({ zoomInTitle: T.zoomIn, zoomOutTitle: T.zoomOut }).addTo(M.map);
+    M.map.attributionControl?.addAttribution(T.attribution);
+    return () => {
+      zoom?.remove();
+      M.map.attributionControl?.removeAttribution(T.attribution);
+    };
+  }, [status, options.zoomControl, T]);
+
+  useEffect(() => {
+    const M = ref.current;
+    if (status !== "ready" || !M) return;
+    const tiles = M.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: dark ? "tiles-dark" : "tiles-light" }).addTo(M.map);
     tiles.bringToBack();
     return () => { tiles.remove(); };
   }, [status, dark]);

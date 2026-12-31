@@ -8,7 +8,7 @@ import { fail, json } from "./http.js";
 import { parse } from "./db.js";
 import { fullBundle } from "./bundle.js";
 import { treeMembers, followAlias } from "./scope.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
 /** Each story that some tree doesn't show, with the reasons. Pure, for tests. `removedNames` maps removed ids to names. */
 export function hiddenStories(full, trees, removedNames = {}) {

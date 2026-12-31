@@ -27,7 +27,7 @@ import * as Library from "./library.js";
 import * as Relatives from "./relatives.js";
 import { listSites, sitesSummary } from "./sites.js";
 import { OpError } from "../ops.js";
-import { S } from "../../strings/index.ts";
+import { S } from "../messages.js";
 
 /** Where each kind of run's agent is mounted in the agents' router. */
 const PATHS = { research: RESEARCHER_PATH, quality: Quality.QUALITY_PATH, story: Stories.STORY_PATH, library: Library.LIBRARY_PATH, relatives: Relatives.RELATIVES_PATH };

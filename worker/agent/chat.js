@@ -9,7 +9,7 @@ import { J, now, parse } from "../db.js";
 import { scopedFor, canReadDisclosure } from "../bundle.js";
 import { can } from "../auth.js";
 import { referencedIds, applyOps, OpError, editsPersonStatus, documentSource } from "../ops.js";
-import { S } from "../../strings/index.ts";
+import { S } from "../messages.js";
 import { editScopeError } from "../edit-access.js";
 import { loadEditable } from "../store.js";
 import { personRecordFiles } from "./chat-files.js";
@@ -223,9 +223,9 @@ function cleanSources(list) {
 /** What these ops would change, checked as `chat`'s owner would be checked for a hand edit. */
 export async function checkChange(env, sc, ops) {
   const errors = [];
-  if (!Array.isArray(ops) || !ops.length) return { errors: ["ops: give at least one edit op"] };
+  if (!Array.isArray(ops) || !ops.length) return { errors: [S.api.ops.opsRequired] };
   if (ops.some((op) => !op || typeof op.op !== "string")) return { errors: [S.api.ops.opsRequired] };
-  if (ops.length > 50) return { errors: ["ops: at most 50 ops in one change; split it up"] };
+  if (ops.length > 50) return { errors: [S.api.chat.tooManyOps] };
   const b = sc.bundle;
   const { people, families } = referencedIds(ops);
   if (!b.scope.view.research && ops.some(editsPersonStatus)) errors.push(S.api.edit.personStatusHidden);
@@ -236,11 +236,11 @@ export async function checkChange(env, sc, ops) {
     if (source && !Object.hasOwn(b.sources, source)) errors.push(S.api.edit.sourceNotVisible(source));
   }
   for (const pid of people) {
-    if (!b.people[pid]) errors.push(`person ${pid} isn't in this tree`);
-    else if (b.people[pid].private) errors.push(`${pid} is shown to this editor as a name only; their details can't be changed`);
+    if (!b.people[pid]) errors.push(S.api.edit.personNotVisible(pid));
+    else if (b.people[pid].private) errors.push(S.api.edit.nameOnly(pid));
   }
   for (const fid of families) if (!b.families[fid] || b.families[fid].partial) errors.push(S.api.edit.familyNotVisible(fid));
-  if (ops.some((o) => o && o.op === "person.delete")) errors.push("don't delete people; use person.merge for duplicates");
+  if (ops.some((o) => o && o.op === "person.delete")) errors.push(S.api.chat.noDeletion);
   if (errors.length) return { errors };
   const { state } = await loadEditable(env);
   try {
@@ -250,7 +250,7 @@ export async function checkChange(env, sc, ops) {
     const touched = res.touched.filter((x) => x.type === "status"
       ? b.scope.view.research && b.people[x.id] && !b.people[x.id].private
       : ["person", "family", "media_map", "source"].includes(x.type));
-    if (!touched.length) return { errors: ["these ops change nothing: the tree already says this"] };
+    if (!touched.length) return { errors: [S.api.chat.alreadyInTree] };
     return { touched, created: res.created };
   } catch (e) {
     if (e instanceof OpError) return { errors: [e.message] };

@@ -1,11 +1,10 @@
 // Close-family events for a person's life events timeline: births, deaths and marriages of their parents, siblings
-// (full and half), spouses and children that happened during the person's lifetime. Pure: no React, and its only
-// runtime import is the strings catalog (plain erasable TypeScript), so tests/family-events.test.mjs can load this file
-// directly with Node's type stripping.
+// (full and half), spouses and children that happened during the person's lifetime. The caller supplies the labels
+// so the timeline stays independent of React and tests/family-events.test.mjs can load it directly with Node.
 import type { Tree } from "./types";
-import { S } from "../../strings/index.ts";
+import type { SiteStrings } from "./i18n";
 
-const T = S.person.familyEvents;
+type Labels = SiteStrings["person"]["familyEvents"];
 
 export interface FamilyEvent {
   /** "Sister born", "Husband died", "Son married", "Parents married". */
@@ -21,9 +20,8 @@ export interface FamilyEvent {
 
 type Role = "parent" | "sibling" | "half-sibling" | "spouse" | "child";
 
-const WORDS: Record<Role, readonly [string, string, string]> = T.words;
 /** The relation word, by the relative's recorded sex. */
-export const relationWord = (role: Role, sex?: string) => WORDS[role][sex === "M" ? 0 : sex === "F" ? 1 : 2];
+export const relationWord = (T: Labels, role: Role, sex?: string) => T.words[role][sex === "M" ? 0 : sex === "F" ? 1 : 2];
 
 const todayKey = (now: Date) => now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
 const sortOf = (x: any): number | null => (x && typeof x.sort === "number" && x.sort > 0 ? x.sort : null);
@@ -43,7 +41,7 @@ export function lifeWindow(D: Tree, id: string, now = new Date()): [number, numb
 }
 
 /** Close-family events within the person's lifetime, sorted by date. Undated events and hidden or private people are left out. */
-export function familyEvents(D: Tree, id: string, now = new Date()): FamilyEvent[] {
+export function familyEvents(D: Tree, id: string, T: Labels, now = new Date()): FamilyEvent[] {
   const P = D.people as Record<string, any>, F = D.families as Record<string, any>;
   const me = P[id];
   const win = me && lifeWindow(D, id, now);
@@ -69,7 +67,7 @@ export function familyEvents(D: Tree, id: string, now = new Date()): FamilyEvent
     out.push({ label, who, ...(partner !== undefined ? { partner } : {}), dateDisplay: ev.dateDisplay || ev.date || "", ...(ev.place ? { place: ev.place } : {}), sort });
 
   for (const [x, r] of role) {
-    const rp = P[x], word = relationWord(r, rp.sex);
+    const rp = P[x], word = relationWord(T, r, rp.sex);
     const b = sortOf(rp.birth), d = sortOf(rp.death);
     if (inWindow(b)) push(T.born(word), x, rp.birth, b);
     if (inWindow(d)) push(T.died(word), x, rp.death, d);
@@ -88,7 +86,7 @@ export function familyEvents(D: Tree, id: string, now = new Date()): FamilyEvent
       if (e.type !== "Marriage" || !inWindow(sortOf(e))) continue;
       const bothParents = r === "parent" && partner && role.get(partner) === "parent";
       if (bothParents) push(T.parentsMarried, null, e, e.sort as number);
-      else push(T.married(relationWord(r, P[x].sex)), x, e, e.sort as number, visible(partner) ? partner : null);
+      else push(T.married(relationWord(T, r, P[x].sex)), x, e, e.sort as number, visible(partner) ? partner : null);
     }
   }
   return out.sort((a, b) => a.sort - b.sort);

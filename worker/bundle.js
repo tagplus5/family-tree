@@ -6,7 +6,7 @@ import { resolveAccess, grantFor, can } from "./auth.js";
 import { scopeBundle, validTreeDefinition, validViewFilter } from "./scope.js";
 import { now, parse, dataVersion, loadState } from "./db.js";
 import { fail } from "./http.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
 let derivedCache = { version: -1, full: null, db: null };
 const scopedCache = new Map();

@@ -1,7 +1,26 @@
 // User-facing text: common. See strings/index.ts for the conventions.
 // Op descriptions that mention people or sources are functions over "parts": the caller passes its own links in as
 // values and gets back an array of plain text and those values, in reading order.
-import { plural } from "../format.ts";
+import { count, plural } from "../format.ts";
+
+// Canonical GEDCOM and GEDCOM X event keys are also used in edit operations.
+const eventTypes: Record<string, string> = {
+  Adoption: "Adoption", AdultChristening: "Adult christening", Annulment: "Annulment", Arrival: "Arrival", Baptism: "Baptism",
+  BarMitzvah: "Bar mitzvah", BatMitzvah: "Bat mitzvah", Birth: "Birth", Blessing: "Blessing", Burial: "Burial", Caste: "Caste",
+  Census: "Census", Christening: "Christening", Circumcision: "Circumcision", Confirmation: "Confirmation",
+  Cremation: "Cremation", Death: "Death", Degree: "Degree", Departure: "Departure", Divorce: "Divorce",
+  DivorceFiling: "Divorce filing", Education: "Education", Emigrated: "Emigrated", Emigration: "Emigration",
+  Engagement: "Engagement", Ethnicity: "Ethnicity", Event: "Event", Excommunication: "Excommunication",
+  FirstCommunion: "First Communion", Funeral: "Funeral", GenderChange: "Gender change", Graduation: "Graduation",
+  Heimat: "Place of origin", Immigrated: "Immigrated", Immigration: "Immigration", Land: "Land", Marriage: "Marriage",
+  MarriageBanns: "Marriage banns", MarriageContract: "Marriage contract", MarriageLicense: "Marriage license",
+  MaritalStatus: "Marital status", Medical: "Medical history", Military: "Military", MilitaryService: "Military service",
+  Mission: "Mission", Moved: "Moved", Naturalization: "Naturalization", NaturalizationPetition: "Naturalization petition",
+  Nationality: "Nationality", NumberOfChildren: "Number of children", NumberOfMarriages: "Number of marriages",
+  Occupation: "Occupation", Ordination: "Ordination", Pardon: "Pardon", PhysicalDescription: "Physical description",
+  Probate: "Probate", Property: "Property", Religion: "Religion", Residence: "Residence", Retirement: "Retirement",
+  "Social Security": "Social Security", Stillbirth: "Stillbirth", Title: "Title", Will: "Will",
+};
 
 export const common = {
   // ---------------------------------------------------------------- the frame (web/src/Shell.tsx)
@@ -13,9 +32,16 @@ export const common = {
     mainNav: "Main",
     search: { placeholder: "Search…", label: "Search people and records", noMatches: "No names match", all: (q: string) => `Search all records for “${q}” →`, sounds: "sounds like", close: "spelled close to" },
     theme: "Toggle dark mode",
+    language: {
+      label: "Choose language",
+      saveFailed: "We couldn’t save your language choice. It may change when you reload the page.",
+      retry: "Try again",
+      close: "Close",
+      loadFailed: "Couldn’t load the selected language. Save your changes, then reload the page to try again.",
+    },
     treeSwitch: "Family tree",
-    preview: { before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
-    footer: { meta: (people: number, built: string) => `${people} people · data built ${built}`, about: "How this site works" },
+    preview: { storage: "Allow session storage to change the preview.", before: "Previewing what someone with the view ", after: " sees.", exit: "Exit preview" },
+    footer: { meta: (people: number, built: string) => `${plural(people, "person", "people")} · data built ${built}`, about: "How this site works" },
   },
   /** Defaults for the tree's own config (research.json → site), which replaces them. */
   site: { title: "Family History", familyName: "Our Family", eyebrow: "A family history, in progress", lede: "" },
@@ -47,21 +73,39 @@ export const common = {
   // ---------------------------------------------------------------- vocabularies (web/src/tree.ts)
   status: { verified: "Verified", "partly-verified": "Partly verified", unverified: "Unverified", disputed: "Disputed" },
   findingKinds: { confirmed: "Confirmed", correction: "Correction", conflict: "Conflict", "new-fact": "New fact", "new-person": "New person", "data-error": "Data error" },
-  /** How event types read in sentences; types not listed show as they are. */
-  events: { Residence: "Lived in", Arrival: "Arrived", Departure: "Departed", Burial: "Buried", Military: "Military service", NaturalizationPetition: "Naturalization petition" },
+  priority: { high: "high", medium: "medium", low: "low" } as Record<string, string>,
+  confidence: { high: "high", medium: "medium", low: "low" } as Record<string, string>,
+  eventTypes,
+  /** Sentence forms for timelines and source references. */
+  events: { ...eventTypes, Residence: "Lived in", Arrival: "Arrived", Departure: "Departed", Burial: "Buried", Military: "Military service" } as Record<string, string>,
+  fields: {
+    sex: "sex", notes: "notes", research_status: "research status", status_note: "status note", given: "given name",
+    surname: "surname", suffix: "suffix", type: "type", subtype: "subtype", date: "date", place: "place",
+    place_ref: "place reference", note: "note", value: "value", age: "age", address: "address", title: "title",
+    author: "author", publication: "publication", url: "URL", repository: "repository", apid: "APID", text: "text",
+    caption: "caption", source: "source", transcript: "transcript", places: "places", name: "name", parent: "parent place",
+    lat: "latitude", lng: "longitude", names: "names", texts: "texts", add_texts: "add texts", remove_texts: "remove texts",
+    match: "match", husband: "husband", wife: "wife", M: "M", F: "F", U: "U", added: "added", updated: "updated",
+    removed: "removed", cited: "cited", "review removed": "review removed", "reviewed: verified": "reviewed: verified",
+    "reviewed: disputed": "reviewed: disputed", "reviewed: unverified": "reviewed: unverified", open: "open",
+    resolved: "resolved", dismissed: "dismissed", created: "created", deleted: "deleted", person: "person", family: "family",
+    status: "status", finding: "finding", config: "settings", story: "story", media: "media", media_map: "media links",
+    priority: "priority", task: "task", where: "where to look", outcome: "outcome",
+  } as Record<string, string>,
   facts: {
     name: (name: string) => `name ${name}`,
     thePerson: "the person",
     photo: (caption: string) => `photo: ${caption}`,
   },
   who: { none: "—", me: "me", agent: (name: string) => "🤖 " + name },
-  ago: { today: "today", yesterday: "yesterday", days: (n: number) => `${n} days ago` },
+  ago: { today: "today", yesterday: "yesterday", days: (n: number) => `${plural(n, "day", "days")} ago` },
   homeFallback: "the home person",
   years: { born: (year: number | string) => `b. ${year}`, living: "Living" },
   unknown: "Unknown",
 
   // ---------------------------------------------------------------- shared components (web/src/ui.tsx)
   finding: {
+    fields: { name: "name", parents: "parents" },
     resolved: "resolved",
     keptAsIs: "kept as is",
     confidence: (c: string) => `● ${c} confidence`,
@@ -146,7 +190,7 @@ export const common = {
     mediaDetach: <T,>(who: T) => ["detach a photo/document from ", who],
     mediaUpdate: <T,>(who: T, changes: string) => ["update photo details on ", who, `: ${changes}`],
     mediaSet: (field: string, value: string) => `${field} “${value}”`,
-    transcriptSet: (chars: number) => `transcript (${chars.toLocaleString("en-US")} characters)`,
+    transcriptSet: (chars: number) => `transcript (${count("en", chars, "character", "characters")})`,
     clearDetails: "clear details",
     mediaSetPrimary: <T,>(who: T) => ["make a photo the main photo of ", who],
     placeSave: (name: string, changes: string) => `save the place ${name}${changes ? `: ${changes}` : ""}`,
@@ -198,6 +242,9 @@ export const common = {
   chat: {
     tools: { get_person: "Read", get_source: "Read source", list_record_files: "Listed record files", read_record_file: "Inspected file", search_people: "Searched for", relationship_path: "Traced", person_history: "Read the history of", propose_change: "Drafted a change" },
     heads: { pending: "Proposed change", applied: "Applied", dismissed: "Dismissed", superseded: "Replaced by a newer draft", failed: "Couldn't apply", undone: "Undone" },
+    /** Notices in the conversation when a reply was stopped or failed. */
+    stopped: "Stopped.",
+    replyFailed: "The assistant couldn't reply to that. Try again; if it keeps happening, check the Worker's logs.",
     noReply: "The assistant didn't reply. Try again in a moment.",
     unreachable: (err: string) => `Couldn't reach the assistant: ${err}`,
     cantApply: (err: string) => `This can't be applied as it stands: ${err}`,

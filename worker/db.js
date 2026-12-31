@@ -1,7 +1,7 @@
 import { readTree } from "./storage.js";
 
-// Small helpers over the D1 binding. Every write goes through `write()`, which records an audit row in `changes`
-// and bumps meta.data_version in the same batch, so readers can cache derived data per version.
+// Tree writes go through write(), which bumps meta.data_version in the same batch as the supplied
+// statements and audit rows. Account-only preferences do not invalidate cached tree data.
 
 export const now = () => new Date().toISOString();
 export const J = (v) => JSON.stringify(v);
