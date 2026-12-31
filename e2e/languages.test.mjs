@@ -9,11 +9,11 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "recover"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
-  for (const principal of ["chat", "pending"]) {
+  for (const principal of ["chat", "pending", "apply", "undo"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -176,6 +176,17 @@ test("a failed preference does not block the rest of the page or leak into a new
   assert.equal(await lang(page), "es");
 });
 
+test("an account retry stays language neutral until the saved preference is known", async (t) => {
+  let requests = 0, indicator;
+  const page = await open(t, "recover", "uk-UA", "/people", (p) => p.route("**/api/me", async (r) => {
+    if (++requests === 1) return r.fulfill({ status: 503, json: {} });
+    indicator = await p.locator('p[aria-live="polite"]').innerText();
+    await r.continue();
+  }));
+  assert.equal(indicator, "…");
+  assert.equal(await lang(page), "uk");
+});
+
 test("a missing language download still opens the site in English without saving a fallback", async (t) => {
   let writes = 0;
   const page = await open(t, "offline", "ru-RU", "/people", async (p) => {
@@ -238,25 +249,64 @@ test("search suggestions stay on screen beside both header controls", async (t) 
   assert.ok(box && box.x >= 0 && box.x + box.width <= 428, JSON.stringify(box));
 });
 
-test("a failed chat preview changes language without sending the edit again", async (t) => {
-  let previews = 0;
-  const page = await open(t, "pending", "en-US", "/people", async (p) => {
+async function withChange(t, principal, status, prepare) {
+  const page = await open(t, principal, "en-US", "/people", async (p) => {
     await p.addInitScript(() => localStorage.setItem("chat:all", "pending"));
     await p.route("**/api/me", async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), ai: true } }));
     await p.route("**/api/chat/pending?*", (r) => r.fulfill({ json: {
-      messages: [], changes: [{ id: 8, status: "pending", summary: "Example", ops: [] }], busy: false,
+      messages: [{ role: "assistant", parts: [{ change: 8 }] }], changes: [{ id: 8, status, summary: "Example", ops: [] }], busy: false,
     } }));
+    await prepare(p);
+  });
+  await page.locator(".chat-fab").click();
+  await page.locator('[data-change="8"]').waitFor();
+  return page;
+}
+
+test("a failed chat preview changes language without sending the edit again", async (t) => {
+  let previews = 0;
+  const page = await withChange(t, "pending", "pending", async (p) => {
     await p.route("**/api/edit/preview?*", (r) => {
       previews++;
       return r.fulfill({ status: 400, json: { error: "Example detail" } });
     });
   });
-  await page.locator(".chat-fab").click();
   const error = page.locator(".chat-diff .sev-error");
   assert.match(await error.innerText(), /can't be applied.*Example detail/);
   await choose(page, "es");
   assert.match(await error.innerText(), /no se puede aplicar.*Example detail/);
   assert.equal(previews, 1);
+});
+
+for (const action of ["apply", "undo"]) test(`chat ${action} waits for a concurrent language change before reloading`, async (t) => {
+  const decision = Promise.withResolvers(), language = Promise.withResolvers();
+  const page = await withChange(t, action, action === "apply" ? "pending" : "applied", async (p) => {
+    await p.route("**/api/edit/preview?*", (r) => r.fulfill({ json: { touched: [] } }));
+    await p.route(`**/api/chat/changes/8/${action}?*`, async (r) => {
+      await decision.promise;
+      await r.fulfill({ json: {} });
+    });
+    const pause = action === "apply" ? "**/assets/site-*.js" : "**/api/me/locale";
+    await p.route(pause, async (r) => { await language.promise; await r.continue(); }, { times: 1 });
+  });
+  const button = page.locator('[data-change="8"] .btn').first();
+  const decided = page.waitForResponse((r) => r.url().includes(`chat/changes/8/${action}`));
+  try {
+    if (action === "undo") await button.click();
+    await page.locator("#language").click();
+    await page.locator('#language-options [lang="es"]').click();
+    if (action === "apply") await button.click();
+    else await page.locator('html[lang="es"] #language[aria-busy=true]').waitFor();
+    decision.resolve();
+    await decided;
+    await assert.rejects(page.waitForEvent("domcontentloaded", { timeout: 350 }), { name: "TimeoutError" });
+    assert.equal(await page.locator("#language").getAttribute("aria-busy"), "true");
+    const reloaded = page.waitForEvent("domcontentloaded");
+    language.resolve();
+    await reloaded;
+    await page.locator("#language").waitFor();
+    assert.equal(await lang(page), "es");
+  } finally { decision.resolve(); language.resolve(); }
 });
 
 test("tree and preview changes wait for the language download and account write", async (t) => {

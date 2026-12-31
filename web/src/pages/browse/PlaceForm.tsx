@@ -4,6 +4,7 @@
 // (place.merge); members suggest it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "../../data";
+import { reloadPage } from "../../i18n";
 import { PLACE_TYPES, placeIndex, placeKeyFor, shortName, within } from "../../places";
 import { useBrowse, type Place } from "./shared";
 import { useLeaflet } from "./useLeaflet";
@@ -122,7 +123,7 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
   const done = (hash?: string) => {
     if (onDone) return onDone();
     if (hash) location.hash = hash;
-    location.reload();
+    void reloadPage();
   };
 
   async function save(ev: React.FormEvent) {

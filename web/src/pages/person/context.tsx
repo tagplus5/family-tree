@@ -3,9 +3,7 @@
 // comment box (findings' "Discuss" fills it in).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useData } from "../../data";
-
-/** Reload the page after a write (the tree is loaded once; the hash keeps the route). */
-export const reloadPage = () => location.reload();
+import { reloadPage } from "../../i18n";
 
 export const EVENT_TYPE_FOR_FIELD: Record<string, string> = { birth: "Birth", death: "Death", burial: "Burial", baptism: "Baptism", christening: "Christening", residence: "Residence", occupation: "Occupation", immigration: "Immigration", emigration: "Emigration", naturalization: "Naturalization", census: "Census", military: "Military", marriage: "Marriage" };
 

@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { S } from "../../../strings/index.ts";
 import { useData } from "../data";
+import { reloadPage } from "../i18n";
 import { norm, useTitle } from "../lib";
 import { SOURCE_KINDS } from "../ops";
 import { citeCount, sourceUses } from "../tree";
@@ -47,7 +48,7 @@ export function Sources() {
         {live && <button className="btn" id="src-add" onClick={() => setAdding((x) => !x)}>{editor ? T.add : T.suggest}</button>}
       </div>
       {adding && <SourceForm submit={editor ? T.submitAdd : T.submitSuggest} onCancel={() => setAdding(false)} onSave={async (data, reason) => {
-        if (await change([{ op: "source.upsert", data }], reason)) location.reload();
+        if (await change([{ op: "source.upsert", data }], reason)) void reloadPage();
       }} />}
       <p className="small muted" id="src-count">{T.count(list.length, all.length)}</p>
       {list.length ? (

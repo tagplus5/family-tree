@@ -4,9 +4,10 @@ import { Link, useSearchParams } from "react-router";
 import { Marked } from "marked";
 import { S } from "../../../../strings/index.ts";
 import { useData } from "../../data";
+import { reloadPage } from "../../i18n";
 import { documentType, documentUrl } from "../../documents";
 import { PersonLink, isUnknown } from "../../lib";
-import { reloadPage, usePerson } from "./context";
+import { usePerson } from "./context";
 
 const T = S.person.attachments;
 type DocumentType = NonNullable<ReturnType<typeof documentType>>;

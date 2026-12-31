@@ -6,7 +6,7 @@ import { Link, useLocation } from "react-router";
 import { ApiError, store, useData } from "./data";
 import { Diff, OpText } from "./ops";
 import type { Tree } from "./types";
-import { useStrings } from "./i18n";
+import { reloadPage, useStrings } from "./i18n";
 
 const POLL_MS = 1000;
 
@@ -160,7 +160,7 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
     try {
       await api("POST", `chat/changes/${id}/${action}`, {});
       // the page's data was loaded before the change: reload it to show the result (the panel reopens as it was)
-      if (action !== "dismiss") { location.reload(); return; }
+      if (action !== "dismiss") { void reloadPage(); return; }
     } catch (e) { note((e as Error).message); }
     setDeciding(null);
     await load();

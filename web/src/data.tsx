@@ -111,7 +111,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       <p className="muted small">{L.failed.locally}<code>{L.failed.cmds.devExample}</code>{L.failed.and}<code>{L.failed.cmds.devWeb}</code>{L.failed.or}<code>{L.failed.cmds.build}</code>{L.failed.then}<code>{L.failed.cmds.serve}</code>{L.failed.cloudflare}</p></div>
   );
   if (!state.D) return <div className="wrap page"><p className="muted" aria-live="polite">
-    {!state.strings && !state.retrying ? "…" : state.retrying ? L.retrying : L.loading}
+    {!state.strings ? "…" : state.retrying ? L.retrying : L.loading}
   </p></div>;
   return <LanguageProvider initial={S} account={state.D.account || null} unavailable={state.unavailable}>
     <TreeProvider raw={state.D}>{children}</TreeProvider>
