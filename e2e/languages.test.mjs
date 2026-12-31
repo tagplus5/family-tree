@@ -13,7 +13,7 @@ before(async () => {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
       .bind(principal + "@example.test").run();
   }
-  for (const principal of ["editor", "chat", "pending", "apply", "undo", "upload", "correct"]) {
+  for (const principal of ["editor", "chat", "pending", "apply", "undo", "upload", "correct", "imported"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
@@ -150,6 +150,24 @@ test("changing a date in a translated form preserves the existing event type", a
   await form.locator("button.primary").click();
   const ops = (await update).postDataJSON().ops;
   assert.deepEqual(ops.at(-1).set, { type: "Burial" });
+});
+
+test("an imported event keeps its type and has a distinct label in the editor", async (t) => {
+  const page = await open(t, "imported", "ru", "/person/I4", extendTree((D) => {
+    D.people.I4.events.push({ type: "MilitaryService", fid: "example-service" });
+  }));
+  await page.locator('[data-w="event"]').click();
+  const form = page.locator("#w-form"), type = form.locator('select[name="type"]');
+  await form.locator('select[name="fid"]').selectOption("example-service");
+  for (const locale of ["ru", "uk", "es"]) {
+    if (locale !== "ru") await choose(page, locale);
+    assert.equal(await type.inputValue(), "MilitaryService");
+    assert.notEqual(await type.locator("option:checked").innerText(), await type.locator('[value="Military"]').innerText());
+  }
+  await form.locator('input[name="date"]').fill("1910");
+  const pending = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/edit/preview");
+  await form.locator("button.primary").click();
+  assert.deepEqual((await pending).postDataJSON().ops[0].set, { date: "1910" });
 });
 
 test("the shared footer displays the same calendar day in the current language", async (t) => {

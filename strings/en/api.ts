@@ -323,6 +323,8 @@ export const api = {
     undoConflict: "Those records have changed since; undo the later changes first.",
     alreadyDecided: (status: string) => `That change is already ${status}.`,
     cantApply: (reason: string) => `This change can't be applied any more: ${reason}`,
+    tooManyOps: "Limit each change to 50 operations. Split larger edits into separate changes.",
+    noDeletion: "Do not delete people. Use person.merge for duplicates.",
     alreadyInTree: "the tree already says this",
     changedMeanwhile: "Someone changed these records meanwhile. Ask the assistant to look again.",
     files: {

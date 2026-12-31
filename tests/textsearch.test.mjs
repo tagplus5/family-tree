@@ -1,7 +1,7 @@
 // Search across names (with variants), facts, citations, stories, findings, to-dos and sources. Fictional data only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildIndex, dmSoundex, distance, fold, search, terms } from "../worker/textsearch.ts";
+import { buildIndex, dmSoundex, distance, fold, search, searchText, sourceRange, terms } from "../worker/textsearch.ts";
 
 test("Daitch–Mokotoff codes match the published values, including names with two codes", () => {
   const want = { AUERBACH: ["097400", "097500"], LIPSHITZ: ["874400"], LEWINSKY: ["876450"], LEVINSKI: ["876450"],
@@ -66,6 +66,15 @@ test("search treats punctuation consistently in names, phrases and event descrip
     assert.equal(hits[0].matches[0].how, "exact");
   }
   assert.equal(search(ix, "ловей", { variants: false }).length, 0);
+});
+
+test("a match maps back to its original spelling across mixed scripts and combining marks", () => {
+  for (const prefix of ["Straße · ", "Січень 1️⃣ ", "ليلىٰ ", "Cafe\u0301 — ", "Œuvre. ", "Straße… Cafe\u0301 ".repeat(1200)]) {
+    const text = prefix + "Жан-Поль";
+    const term = searchText("Жан-Поль");
+    const start = searchText(text).indexOf(term);
+    assert.equal(text.slice(...sourceRange(text, start, term.length)), "Жан-Поль", prefix);
+  }
 });
 
 test("names: accents ignored, alternate names, sound-alikes and close spellings, each labelled", () => {

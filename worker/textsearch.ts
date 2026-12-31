@@ -9,26 +9,36 @@ export function fold(s: unknown): string {
     .replace(/ß/g, "ss").replace(/æ/g, "ae").replace(/œ/g, "oe").replace(/[øǿ]/g, "o").replace(/ł/g, "l").replace(/đ/g, "d").replace(/ı/g, "i");
 }
 
-/** The same separators apply to indexed text, queries and highlights, including modifier-letter apostrophes. */
-export const searchText = (s: string) => fold(s).replace(/[^\p{L}\p{N}]|ʼ/gu, " ").replace(/ +/g, " ");
+// Keep separators at their original offsets. A query phrase may use any punctuation between words.
+export const searchText = (s: string) => fold(s).replace(/ʼ/g, "'");
+const words = (s: string) => searchText(s).match(/[\p{L}\p{N}]+/gu) || [];
 
-/** Map a normalized match back to the original spelling, including ligatures and combining marks. */
-export function sourceRange(text: string, start: number, length: number): [number, number] {
-  let pos = 0, from = 0, end = 0, space = false;
-  for (const part of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
-    const value = searchText(part[0]);
-    if (value === " " && space) continue;
-    space = value === " ";
-    if (pos === start) from = part.index;
-    pos += value.length;
-    end = part.index + part[0].length;
+/** Only letters and numbers from the query enter the expression. */
+export function wordPattern(term: string) {
+  const pattern = words(term).join(String.raw`[^\p{L}\p{N}]+`);
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${pattern}`, "gu");
+}
+
+/** Most folding preserves offsets. Only expansions and decomposed accents need a map to the source. */
+export function sourceRange(text: string, start: number, length: number, folded = searchText(text)): [number, number] {
+  if (text.length === folded.length && !/[\u0300-\u036f]/.test(text)) return [start, start + length];
+  // Skip whole blocks before the match. Long notes can contain many expanded ligatures.
+  let pos = 0, offset = 0;
+  while (pos + 256 < start && offset + 256 < text.length) {
+    const next = pos + fold(text.slice(offset, offset + 256)).length;
+    if (next >= start) break;
+    pos = next;
+    offset += 256;
+  }
+  let from = offset, end = offset;
+  for (const part of text.slice(offset).matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    if (pos === start) from = offset + part.index;
+    pos += fold(part[0]).length;
+    end = offset + part.index + part[0].length;
     if (pos >= start + length) break;
   }
   return [from, end];
 }
-
-const words = (s: string) => fold(s).match(/[\p{L}\p{N}]+/gu) || [];
-export const startsWord = (text: string, index: number) => index === 0 || !/[\p{L}\p{N}]/u.test(text[index - 1]);
 
 // ---------------------------------------------------------------- Daitch–Mokotoff Soundex
 // The phonetic code made for Jewish and Central/Eastern European surnames: six digits, and some letters give two
@@ -177,7 +187,7 @@ export type Hit = { kind: Kind; id: string; title: string; person?: string; priv
 /** Splits a query into terms; "quoted phrases" stay together. */
 export function terms(q: string): string[] {
   const out: string[] = [];
-  String(q || "").replace(/"([^"]+)"|(\S+)/g, (_, phrase, word) => { const t = searchText(phrase || word).trim(); if (t) out.push(t); return ""; });
+  String(q || "").replace(/"([^"]+)"|(\S+)/g, (_, phrase, word) => { const t = words(phrase || word).join(" "); if (t) out.push(t); return ""; });
   return out;
 }
 
@@ -194,21 +204,11 @@ function variants(ix: Index, term: string): Map<string, How> {
   return out;
 }
 
-function snippet(text: string, at: number, len: number, width = 140): string {
+function snippet(text: string, folded: string, at: number, len: number, width = 140): string {
   if (text.length <= width) return text;
-  if (at) [at] = sourceRange(text, at, len);
+  if (at) [at] = sourceRange(text, at, len, folded);
   const start = Math.max(0, Math.min(at - Math.floor((width - len) / 2), text.length - width));
   return (start > 0 ? "…" : "") + text.slice(start, start + width).trim() + (start + width < text.length ? "…" : "");
-}
-
-/** Where a normalized term starts a word in normalized text, or -1. */
-function findWord(folded: string, term: string): number {
-  let i = folded.indexOf(term);
-  while (i >= 0) {
-    if (startsWord(folded, i)) return i;
-    i = folded.indexOf(term, i + 1);
-  }
-  return -1;
 }
 
 const WEIGHT: Record<How, number> = { exact: 1, sounds: 0.6, close: 0.45 };
@@ -221,6 +221,7 @@ export type SearchOptions = { kinds?: Kind[]; limit?: number; variants?: boolean
 export function search(ix: Index, q: string, opts: SearchOptions = {}): Hit[] {
   const ts = terms(q);
   if (!ts.length) return [];
+  const patterns = ts.map(wordPattern);
   const useVariants = opts.variants !== false;
   const vars = ts.map((t) => (useVariants ? variants(ix, t) : new Map<string, How>()));
   const hits: Hit[] = [];
@@ -235,11 +236,12 @@ export function search(ix: Index, q: string, opts: SearchOptions = {}): Hit[] {
       d.fields.forEach((f, j) => {
         if (opts.namesOnly && !f.name) return;
         const fw = FIELD_WEIGHT[f.field] || 1;
-        let at = findWord(folded[j], ts[k]);
-        if (at < 0 && f.original && findWord(searchText(f.original), ts[k]) >= 0) at = 0;
-        if (at >= 0) {
+        const pattern = patterns[k];
+        pattern.lastIndex = 0;
+        const match = pattern.exec(folded[j]);
+        if (match || (f.original && pattern.test(searchText(f.original)))) {
           const s = fw * WEIGHT.exact * (folded[j].length === ts[k].length ? 1.5 : 1);
-          if (!best || s > best.s) best = { m: { field: f.field, snippet: snippet(f.text, at, ts[k].length), how: "exact" }, s };
+          if (!best || s > best.s) best = { m: { field: f.field, snippet: snippet(f.text, folded[j], match?.index ?? 0, match?.[0].length ?? ts[k].length), how: "exact" }, s };
         } else if (f.name && vars[k].size) {
           for (const w of f.text.match(/[\p{L}\p{N}]+/gu) || []) {
             const how = vars[k].get(fold(w));

@@ -220,6 +220,17 @@ test("dismissing changes nothing; a change the tree has outgrown fails cleanly",
   assert.match(lastPost().body.body, /failed/);
 });
 
+test("a chat change already made by another editor returns a fully localized conflict", async () => {
+  const chat = await chatRow(await newChat());
+  const ops = [{ op: "person.update", id: dead().id, set: { notes: ["Example concurrent note"] } }];
+  const a = await Chat.proposeChange(env, chat, { summary: "Note", reason: "Example", ops });
+  assert.equal(a.ok, true);
+  assert.equal((await call("POST", "/api/edit", { as: OWNER, body: { tree: "all", reason: "Example concurrent edit", ops } })).status, 200);
+  const r = await call("POST", `/api/chat/changes/${a.id}/apply`, { as: EDITOR, locale: "es" });
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /este cambio.*ya figura en el árbol/);
+});
+
 test("losing editor access stops the assistant", async () => {
   const id = await newChat(OTHER), chat = await chatRow(id);
   await call("PUT", "/api/admin/grants", { body: { principal: OTHER, tree_id: "all", role: "member" } });
