@@ -7,6 +7,13 @@ export const languages = {
 } as const;
 
 export type Locale = keyof typeof languages;
+
+/** Require every key and formatter signature while allowing different text in each translation. */
+export type Localized<T> =
+  T extends (...args: infer A) => string ? (...args: A) => string :
+  T extends (...args: never[]) => unknown ? T :
+  T extends string ? string : { [K in keyof T]: Localized<T[K]> };
+
 export const isLocale = (value: unknown): value is Locale =>
   typeof value === "string" && Object.hasOwn(languages, value);
 

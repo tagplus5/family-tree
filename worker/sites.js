@@ -15,9 +15,9 @@
 import { can } from "./auth.js";
 import { fail, json } from "./http.js";
 import { J, now, audit } from "./db.js";
-import { encryptSecret, keyConfigured, KeyMissingError, KEY_HELP } from "./secrets.js";
+import { encryptSecret, keyConfigured, KeyMissingError } from "./secrets.js";
 import { ACCESS, QUALITY, CRED_KINDS, listSites, normDomain } from "./agent/sites.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 const owner = (c) => { if (!can.admin(c.access)) fail(403, S.api.sites.ownerOnly); };
@@ -69,7 +69,7 @@ export async function listRoute(c) {
   if (!mayRead(c.access)) fail(403, S.api.sites.readersOnly);
   const sites = await listSites(c.env);
   const out = { sites };
-  if (c.access.isOwner) { out.key_configured = keyConfigured(c.env); if (!out.key_configured) out.key_help = KEY_HELP; }
+  if (c.access.isOwner) { out.key_configured = keyConfigured(c.env); if (!out.key_configured) out.key_help = S.api.secrets.keyHelp; }
   return json(out, 200, NO_STORE);
 }
 
@@ -153,10 +153,10 @@ export async function setCredentialRoute(c, id, d) {
   const cur = await one(c.env, id);
   if (!cur) fail(404, S.api.sites.noSuch);
   const { kind, secret } = cleanCredential(d);
-  if (!keyConfigured(c.env)) fail(503, new KeyMissingError().message, { setup: KEY_HELP });
+  if (!keyConfigured(c.env)) fail(503, new KeyMissingError().message, { setup: S.api.secrets.keyHelp });
   let blob;
   try { blob = await encryptSecret(c.env, id, secret); }
-  catch (e) { if (e instanceof KeyMissingError) fail(503, e.message, { setup: KEY_HELP }); throw e; }
+  catch (e) { if (e instanceof KeyMissingError) fail(503, e.message, { setup: S.api.secrets.keyHelp }); throw e; }
   const t = now(), by = c.access.principal;
   await c.env.DB.batch([
     c.env.DB.prepare("INSERT INTO research_site_credentials (site_id, kind, secret, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET kind = excluded.kind, secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by")

@@ -9,7 +9,7 @@ import { J, now, parse } from "../db.js";
 import { scopedFor, canReadDisclosure } from "../bundle.js";
 import { can } from "../auth.js";
 import { referencedIds, applyOps, OpError, editsPersonStatus, documentSource } from "../ops.js";
-import { S } from "../../strings/index.ts";
+import { S } from "../messages.js";
 import { editScopeError } from "../edit-access.js";
 import { loadEditable } from "../store.js";
 import { personRecordFiles } from "./chat-files.js";

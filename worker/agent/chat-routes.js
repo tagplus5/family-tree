@@ -17,7 +17,7 @@ import { fail, json } from "../http.js";
 import { applyAndCommit, revertBatch, isConflict, newBatchId } from "../store.js";
 import { settings, agentsEnabled, checkDaily, BudgetError } from "./config.js";
 import { agentsFetch } from "./routes.js";
-import { S } from "../../strings/index.ts";
+import { S } from "../messages.js";
 import { CHAT_PATH, ASSISTANT, chatOut, changeOut, loadChat, chatScope, checkChange, pageSnapshot, pageContext, composeMessage, stripContext } from "./chat.js";
 
 const MAX_TEXT = 4000;

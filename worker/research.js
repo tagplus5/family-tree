@@ -2,7 +2,7 @@
 // are applied when an editor approves them. Validation mirrors tools/merge_research.py so local and web paths agree.
 
 import { J, now, audit, parse, guard } from "./db.js";
-import { S } from "../strings/index.ts";
+import { S } from "./messages.js";
 
 export const RANK = { unverified: 0, "partly-verified": 1, verified: 2, disputed: 3 };
 const KINDS = new Set(["confirmed", "correction", "conflict", "data-error", "new-fact", "new-person"]);

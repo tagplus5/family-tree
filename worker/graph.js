@@ -3,6 +3,7 @@
 // inside that scope, because links to IDs that are not in `people` are dropped when the index is built.
 
 import { relationLabels } from "./derive.js";
+import { genealogy } from "../strings/en/genealogy.ts";
 
 const asMap = (x) => (Array.isArray(x) ? Object.fromEntries(x.filter(Boolean).map((v) => [v.id, v])) : x || {});
 const gendered = (sex, m, f, n) => (sex === "M" ? m : sex === "F" ? f : n);
@@ -86,7 +87,7 @@ export function commonAncestors(index, a, b) {
  */
 export function relationshipPath(index, a, b, { maxDepth = 40 } = {}) {
   if (!has(index, a) || !has(index, b)) return { found: false };
-  if (a === b) return { found: true, steps: [], label: "Self", commonAncestors: [a] };
+  if (a === b) return { found: true, steps: [], label: genealogy.self, commonAncestors: [a] };
 
   // layered BFS with cost (length, spouse links)
   const best = new Map([[a, { d: 0, s: 0, prev: null, kind: null }]]);
@@ -114,11 +115,13 @@ export function relationshipPath(index, a, b, { maxDepth = 40 } = {}) {
   }
   steps.reverse();
 
-  let label = null;
-  try { label = relationLabels(index.people, index.families, a)[b]?.relation || null; } catch { label = null; }
-  if (!label) label = chain(index, steps).map((t) => t.rel).join("'s ");
+  let relation;
+  try { relation = relationLabels(index.people, index.families, a)[b]; } catch { /* use the chain instead */ }
+  const collapsed = chain(index, steps);
+  const label = relation?.relation || collapsed.map((t) => t.rel).join("'s ");
 
-  return { found: true, steps, label, commonAncestors: commonAncestors(index, a, b).map((x) => x.id) };
+  return { found: true, steps, label, kinship: relation?.kinship || null, chain: collapsed,
+    commonAncestors: commonAncestors(index, a, b).map((x) => x.id) };
 }
 
 /** Collapse parent-then-child pairs into siblings: [{from, to, rel}] with brother/sister/sibling allowed. */
@@ -160,5 +163,5 @@ export function explain(path, people) {
   if (!path.steps.length) return "";
   const P = asMap(people);
   const name = (id) => P[id]?.name || id;
-  return chain(null, path.steps).map((s) => `${name(s.from)}'s ${s.rel} is ${name(s.to)}`).join("; ");
+  return (path.chain || chain(null, path.steps)).map((s) => genealogy.sentence(name(s.from), s.rel, name(s.to))).join("; ");
 }

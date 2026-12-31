@@ -6,9 +6,10 @@ import { revertStatements as storyRevert } from "./stories.js";
 import { applyOps } from "./ops.js";
 import { J, now, parse, bumpVersion, guard } from "./db.js";
 import { readTree, writeRecord, restoreRecord, mode as storageMode } from "./storage.js";
-import { S as Strings } from "../strings/index.ts";
+import { api } from "../strings/en/api.ts";
 
-const M = Strings.api.ops;
+// Automatic resolution notes are persisted in the shared history.
+const M = api.ops;
 
 export async function loadEditable(env) {
   const tree = await readTree(env);

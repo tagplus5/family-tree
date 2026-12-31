@@ -26,9 +26,9 @@ import { fitImage } from "./mcp-images.js";
 import { stripImageMetadata } from "./image-meta.js";
 import { createSlot, sniffType, SLOT_MINUTES } from "./upload-slots.js";
 import * as V from "./mcp-views.js";
-import { S } from "../strings/index.ts";
+import { api } from "../strings/en/api.ts";
 
-const M = S.api.mcp;
+const M = api.mcp;
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER = { name: "family-tree", title: "Family tree", version: "1.0.0" };
 const MAX_RPC_BYTES = 30 * 1024 * 1024;
@@ -296,14 +296,14 @@ W("get_upload_link", { title: "Get a one-time upload link", description: `For a 
     const kind = a.kind || "attachment";
     const people = [...new Set([a.person, ...(a.also || [])].filter(Boolean))];
     if (kind === "attachment") {
-      if (!people.length) fail(400, S.api.uploadLinks.personRequired);
+      if (!people.length) fail(400, api.uploadLinks.personRequired);
       const b = await x.bundle();
       for (const pid of people) if (!b.people[pid] || b.people[pid].private) fail(404, M.notInTree(pid));
     }
     const slot = await createSlot(x.c.env, x.c.url.origin, { principal: x.c.access.principal, tree: x.treeId, kind, params: { name: String(a.name).slice(0, 180), title: a.title, people, source: a.source } });
     if (slot.error) fail(429, slot.error);
     return { upload_url: slot.url, method: "PUT", expires_at: slot.expires_at, max_bytes: FILE_LIMIT,
-      command: `curl --fail-with-body -sS -T '<path to the file>' '${slot.url}'`, how: S.api.uploadLinks.how };
+      command: `curl --fail-with-body -sS -T '<path to the file>' '${slot.url}'`, how: api.uploadLinks.how };
   } });
 W("add_report", { title: "Add a report", description: "Attach UTF-8 Markdown as a report with a built-in viewer, to a person (and optionally to more people, via also), and optionally link an existing source. For an already uploaded report, use media.update with set.source; to link it to someone else later, use link_document. Members submit it for review.",
   props: { person: str("person id"), also: { type: "array", items: { type: "string" }, description: "more person ids to attach the same report to" }, name: str("filename ending in .md or .markdown"), title: str("optional display title"), source: str("existing catalogued source id from get_source"), markdown: str("the report in Markdown"), transcript: str("optional: a transcript of the source the report is about") },
@@ -318,7 +318,7 @@ W("link_document", { title: "Link an attachment or report to more people", descr
     const item = Object.values(b.research.media || {}).flat().find((m) => m && m.file === a.file);
     if (!item) fail(404, M.notInTree(a.file));
     const ops = [...new Set(a.people || [])].map((person) => ({ op: "media.attach", person, file: a.file, caption: item.caption, ...(item.source ? { source: item.source } : {}), ...(item.transcript ? { transcript: item.transcript } : {}) }));
-    if (!ops.length) fail(400, S.api.uploads.personRequired);
+    if (!ops.length) fail(400, api.uploads.personRequired);
     const reason = String(a.reason || "").trim() || `Linked "${item.caption || a.file}" to more people`;
     const g = x.grant();
     const people = ops.map((o) => o.person);
@@ -471,7 +471,7 @@ async function fileFrom(x, a) {
 
 function uploadBytes(encoded) {
   const data = encoded.replace(/\s+/g, "");
-  if (data.length > Math.ceil(FILE_LIMIT / 3) * 4) fail(413, S.api.uploads.tooLarge);
+  if (data.length > Math.ceil(FILE_LIMIT / 3) * 4) fail(413, api.uploads.tooLarge);
   try { return Uint8Array.fromBase64(data); } catch { fail(400, M.badBase64); }
 }
 
@@ -490,7 +490,7 @@ async function download(x, raw) {
     } catch { fail(502, M.urlUnreachable); }
     if (res.status >= 300 && res.status < 400 && res.headers.get("Location")) { url = new URL(res.headers.get("Location"), url); continue; }
     if (!res.ok) fail(502, M.urlFailed(res.status));
-    if (Number(res.headers.get("Content-Length")) > FILE_LIMIT) fail(413, S.api.uploads.tooLarge);
+    if (Number(res.headers.get("Content-Length")) > FILE_LIMIT) fail(413, api.uploads.tooLarge);
     const reader = res.body?.getReader();
     const chunks = [];
     let size = 0;
@@ -498,7 +498,7 @@ async function download(x, raw) {
       const { done, value } = reader ? await reader.read() : { done: true };
       if (done) break;
       size += value.byteLength;
-      if (size > FILE_LIMIT) { await reader.cancel(); fail(413, S.api.uploads.tooLarge); }
+      if (size > FILE_LIMIT) { await reader.cancel(); fail(413, api.uploads.tooLarge); }
       chunks.push(value);
     }
     const bytes = new Uint8Array(size);
@@ -682,7 +682,7 @@ export async function callTool(c, deps, name, rawArgs) {
       return { ...textResult(`${e.message}${extra}`), isError: true };
     }
     console.error(e);
-    return { ...textResult(S.api.http.internalError), isError: true };
+    return { ...textResult(api.http.internalError), isError: true };
   }
 }
 
