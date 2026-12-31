@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
 import { Options } from "../../ops";
 import { useLabels, useStrings } from "../../i18n";
 import { mediaUrl } from "../../tree";
@@ -77,18 +78,18 @@ function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
         <div className="btn-row">
           {attached && <a className="btn" href={documentUrl(m.file, tree, D.previewView)} download>{S.person.attachments.download}</a>}
           {attached && !D.previewView && <LinkMore item={m} others={linkedTo(D, id, m.file)} />}
-          {!m.portrait && !pdf && !attached && <button className="btn primary" data-a="main" onClick={async () => { if (await change([{ op: "media.set_primary", person: id, file: m.file }], { reason: T.makeMainReason })) done(); }}>{editor ? T.makeMain : T.suggestMain}</button>}
+          {!m.portrait && !pdf && !attached && <button className="btn primary" data-a="main" onClick={async () => { if (await change([{ op: "media.set_primary", person: id, file: m.file }], { reason: provenance.photos.makeMainReason })) done(); }}>{editor ? T.makeMain : T.suggestMain}</button>}
           <button className="btn" data-a="edit" onClick={() => setEditing((x) => !x)}>{T.editDetails}</button>
           <button className="btn" data-a="remove" onClick={async () => {
             if (!confirm(T.removeConfirm)) return;
-            if (await change([{ op: "media.detach", person: id, file: m.file }], { reason: T.removeReason })) done();
+            if (await change([{ op: "media.detach", person: id, file: m.file }], { reason: provenance.photos.removeReason })) done();
           }}>{editor ? T.remove : T.suggestRemove}</button>
         </div>
         <form className="filters lb-edit" hidden={!editing} onSubmit={async (ev) => {
           ev.preventDefault();
           const form = ev.currentTarget, set: Record<string, string> = {};
           for (const k of ["caption", "type", "date", "place", "note"]) set[k] = String((form.elements.namedItem(k) as HTMLInputElement).value).trim();
-          if (await change([{ op: "media.update", person: id, file: m.file, set }], { reason: T.updateReason })) done();
+          if (await change([{ op: "media.update", person: id, file: m.file, set }], { reason: provenance.photos.updateReason })) done();
         }}>
           <input name="caption" defaultValue={m.caption || ""} placeholder={T.caption} style={{ flex: 2, minWidth: 200 }} />
           <select name="type" defaultValue={m.type || ""}><Options map={MEDIA_TYPES} blank={T.kind} /></select>

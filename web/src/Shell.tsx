@@ -7,6 +7,7 @@ import { isUnknown, useSite } from "./lib";
 import { indexFor, search } from "./search";
 import { useLabels, useLanguage, useStrings } from "./i18n";
 import { languages, type Locale } from "../../strings/locale.ts";
+import { formatDate } from "../../strings/format.ts";
 
 /** Per-branch colours from the tree's config, as CSS variables (light and dark). */
 function BranchColors() {
@@ -147,7 +148,7 @@ function PreviewBar() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { D, account, people } = useData();
-  const { shell: T, nav: N } = useStrings().common;
+  const { locale, common: { shell: T, nav: N } } = useStrings();
   const NAV = [["/tree", N.tree], ["/people", N.people], ["/stories", N.stories], ["/places", N.places], ["/timeline", N.timeline], ["/research", N.research]];
   const site = useSite();
   const loc = useLocation();
@@ -203,7 +204,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Chat />
       <footer className="site-footer">
         <div className="wrap">
-          <span id="footer-meta">{T.footer.meta(people.length, D.generated)}</span>
+          <span id="footer-meta">{T.footer.meta(people.length, formatDate(locale, D.generated))}</span>
           <Link to="/about">{T.footer.about}</Link>
         </div>
       </footer>

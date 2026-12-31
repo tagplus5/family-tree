@@ -209,17 +209,16 @@ export function parseDate(raw) {
 
 // Display precision is independent of sorting. A missing day is never the 15th for display.
 const point = (pd) => ({ year: pd.year, ...(pd.month && { month: pd.month }), ...(pd.month && pd.day && { day: pd.day }) });
-function dateParts(pd, expandRanges = true) {
-  if (pd?.year == null) return null;
+function dateParts(pd) {
+  if (pd?.year == null || pd.month > 12) return null;
   if (pd.range) return { year: pd.range[0], qualifier: "range", end: { year: pd.range[1] } };
-  // The legacy English formatter and sort key use the last year in a GEDCOM interval.
-  if (expandRanges) {
-    const between = /^bet(?:ween)?\.?\s+(.+?)\s+and\s+(.+)$/iu.exec(pd.text);
-    const range = between || /^from\s+(.+?)\s+to\s+(.+)$/iu.exec(pd.text);
-    if (range) {
-      const start = parseDate(range[1]), end = parseDate(range[2]);
-      if (start?.year && end?.year) return { ...point(start), qualifier: between ? "between" : "from", end: point(end) };
-    }
+  // The sort key can combine tokens from both endpoints. Never use it to display an interval.
+  const between = /^bet(?:ween)?\.?\s+(.+?)\s+and\s+(.+)$/iu.exec(pd.text);
+  const range = between || /^from\s+(.+?)\s+to\s+(.+)$/iu.exec(pd.text);
+  if (range) {
+    const start = parseDate(range[1]), end = parseDate(range[2]);
+    if (!start?.year || !end?.year || start.month > 12 || end.month > 12) return null;
+    return { ...point(start), qualifier: between ? "between" : "from", end: point(end) };
   }
   const q = pd.qualifier;
   const qualifier = q === "bef" || q === "before" ? "before" : q === "aft" || q === "after" ? "after" : pd.approx ? "about" : "";
@@ -228,7 +227,7 @@ function dateParts(pd, expandRanges = true) {
 
 /** Display form of a parsed date (build.py fmt_date). */
 export function fmtDate(pd) {
-  const parts = dateParts(pd, false);
+  const parts = dateParts(pd);
   return parts ? genealogy.date(parts) : pd ? pd.text : "";
 }
 
@@ -324,11 +323,7 @@ export function checkIssues(people, families, research = {}, sources = {}) {
   // Keep the English message for technical clients. Only repeat values already shown in it.
   const issue = (pid, severity, kind, message, params) =>
     issues.push({ person: pid, severity, kind, message, ...(params && { params }) });
-  const issueDate = ({ date, dateParts }) => {
-    // The original display collapses textual ranges to one endpoint.
-    if (!dateParts || ["between", "from"].includes(dateParts.qualifier)) return { date };
-    return { date, dateParts };
-  };
+  const issueDate = ({ date, dateParts }) => dateParts ? { date, dateParts } : { date };
   const issueName = (person, display = person) => {
     if (!display.nameKind) return display.name;
     if (display.nameKind === "unknown") return { kind: "unknown" };

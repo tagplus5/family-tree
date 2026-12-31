@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { Marked } from "marked";
 import { useStrings } from "../../i18n";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
 import { documentType, documentUrl } from "../../documents";
 import { PersonLink, isUnknown } from "../../lib";
 import { reloadPage, usePerson } from "./context";
@@ -117,7 +118,7 @@ export function LinkMore({ item, others }: { item: DocumentItem; others: string[
     <PeoplePicker chosen={chosen} setChosen={setChosen} exclude={[id, ...others]} name={`link-${item.file.replace(/\W/g, "-")}`} />
     <button className="btn primary" disabled={!chosen.length} onClick={async () => {
       const ops = chosen.map((person) => ({ op: "media.attach", person, file: item.file, caption: item.caption, ...(item.source ? { source: item.source } : {}) }));
-      if (await change(ops, { reason: T.linkReason(item.caption) })) { setOpen(false); setChosen([]); if (!editor) setSent(true); }
+      if (await change(ops, { reason: provenance.attachments.linkReason(item.caption) })) { setOpen(false); setChosen([]); if (!editor) setSent(true); }
     }}>{editor ? T.link : T.suggestLink}</button>
     <button className="btn" type="button" onClick={() => { setOpen(false); setChosen([]); }}>{T.cancel}</button>
   </div>;
@@ -181,7 +182,7 @@ export function Attachments() {
             {!D.previewView && <LinkMore item={item} others={linkedTo(item.file)} />}
             {!D.previewView && <button className="btn sm" onClick={() => {
               const shared = linkedTo(item.file).length > 0;
-              if (confirm(shared ? T.removeHereConfirm : T.removeConfirm)) void change([{ op: "media.detach", person: id, file: item.file }], { reason: T.removeReason });
+              if (confirm(shared ? T.removeHereConfirm : T.removeConfirm)) void change([{ op: "media.detach", person: id, file: item.file }], { reason: provenance.attachments.removeReason });
             }}>{linkedTo(item.file).length ? (editor ? T.removeHere : T.suggestRemoveHere) : (editor ? T.remove : T.suggestRemove)}</button>}
           </div>
         </li>

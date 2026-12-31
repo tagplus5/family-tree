@@ -4,6 +4,7 @@
 // (place.merge); members suggest it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
 import { useStrings } from "../../i18n";
 import { PLACE_TYPES, placeIndex, placeKeyFor, shortName, within } from "../../places";
 import { useBrowse, type Place } from "./shared";
@@ -135,13 +136,13 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
     setErr(null);
     if (mode === "same") {
       if (!other) return setErr("pickPlace");
-      if (await send([{ op: "place.save", key: other, add_texts: texts }], T.reasonSame(texts.join("; "), places[other].name))) done();
+      if (await send([{ op: "place.save", key: other, add_texts: texts }], provenance.places.reasonSame(texts.join("; "), places[other].name))) done();
       return;
     }
     if (mode === "merge") {
       if (!other) return setErr("pickPlace");
       if (!confirm(T.mergeConfirm(current!.name, places[other].name))) return;
-      if (await send([{ op: "place.merge", keep: other, drop: placeKey }], T.reasonMerge(current!.name, places[other].name))) done(`#/place/${other}`);
+      if (await send([{ op: "place.merge", keep: other, drop: placeKey }], provenance.places.reasonMerge(current!.name, places[other].name))) done(`#/place/${other}`);
       return;
     }
     if (!name.trim()) return setErr("nameRequired");
@@ -159,12 +160,12 @@ export function PlaceForm({ texts = [], placeKey, parent: parentIn, onDone, onCa
     const key = placeKey || placeKeyFor(enclosingName ? `${name}, ${places[parent].short || enclosingName}` : name, places);
     const op: any = { op: "place.save", key, name: name.trim(), type: type || null, parent: parent || null, lat: point ? point[0] : null, lng: point ? point[1] : null, names: alt, note: note.trim() || null };
     if (current) op.texts = kept; else if (texts.length) op.texts = texts;
-    if (await send([op], current ? T.reasonEdit(full) : T.reasonNew(full))) done(!current && !texts.length ? `#/place/${key}` : undefined);
+    if (await send([op], current ? provenance.places.reasonEdit(full) : provenance.places.reasonNew(full))) done(!current && !texts.length ? `#/place/${key}` : undefined);
   }
 
   async function remove() {
     if (!placeKey || !confirm(T.removeConfirm(current!.name))) return;
-    if (await send([{ op: "place.delete", key: placeKey }], T.reasonRemove(current!.name))) done("#/places");
+    if (await send([{ op: "place.delete", key: placeKey }], provenance.places.reasonRemove(current!.name))) done("#/places");
   }
 
   const modes: ["new" | "same" | "merge", string][] = current ? [["new", T.modeEdit], ["merge", T.modeMerge]] : texts.length ? [["new", T.modeNew], ["same", T.modeSame]] : [];

@@ -154,10 +154,5 @@ export const places = {
     removeConfirm: (name: string) => `Delete ${name}? Facts keep their place text. You can undo this from the history.`,
     mergeConfirm: (drop: string, keep: string) => `Merge ${drop} into ${keep}?`,
     suggested: "Sent as a suggestion. An editor will review it.",
-    reasonSame: (texts: string, place: string) => `Put ${texts} on the map at ${place}`,
-    reasonNew: (name: string) => `Add the place ${name}`,
-    reasonEdit: (name: string) => `Change the place ${name}`,
-    reasonMerge: (drop: string, keep: string) => `Merge the place ${drop} into ${keep}`,
-    reasonRemove: (name: string) => `Delete the place ${name}`,
   },
 } as const;

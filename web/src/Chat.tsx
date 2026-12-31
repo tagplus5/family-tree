@@ -11,7 +11,7 @@ import { useStrings } from "./i18n";
 const POLL_MS = 1000;
 
 interface Change { id: number; status: string; summary: string; reason: string; sources?: { title?: string; url?: string }[]; ops: any[]; error?: string }
-interface Msg { role: "user" | "assistant" | "notice"; text?: string; parts?: any[] }
+interface Msg { role: "user" | "assistant" | "notice"; text?: string; notice?: "noReply" | "unreachable"; parts?: any[] }
 interface State { messages: Msg[]; changes: Change[]; busy: boolean }
 const EMPTY: State = { messages: [], changes: [], busy: false };
 
@@ -90,15 +90,15 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
       const cur = stateRef.current;
       // never let a reply that went missing wipe what the editor just sent
       const lost = !r.busy && cur.messages.length > r.messages.length && !r.messages.some((m) => m.role !== "user");
-      next = { messages: lost ? [...cur.messages.filter((m) => m.role === "user"), { role: "notice", text: T.noReply }] : r.messages, changes: r.changes, busy: r.busy };
+      next = { messages: lost ? [...cur.messages.filter((m) => m.role === "user"), { role: "notice", notice: "noReply" }] : r.messages, changes: r.changes, busy: r.busy };
     } catch (e) {
       const err = e as ApiError;
       if (err.status === 404 || err.status === 403) { chatId.current = null; store.set(key, null); next = EMPTY; }
-      else next = { ...stateRef.current, messages: [...stateRef.current.messages, { role: "notice", text: T.unreachable(err.message) }] };
+      else next = { ...stateRef.current, messages: [...stateRef.current.messages, { role: "notice", notice: "unreachable", text: err.message }] };
     }
     setState(next);
     if (next.busy && openRef.current) timer.current = window.setTimeout(load, POLL_MS);
-  }, [api, key, T]);
+  }, [api, key]);
 
   useEffect(() => {
     store.set("chat:open", open ? "1" : null, "sessionStorage");
@@ -192,7 +192,10 @@ function ChatPanel({ D, api, tree }: { D: Tree; api: ReturnType<typeof useData>[
   const items: ReactNode[] = [];
   state.messages.forEach((msg, i) => {
     if (msg.role === "user") items.push(<div key={i} className="chat-msg me"><Md text={msg.text || ""} D={D} /></div>);
-    else if (msg.role === "notice") items.push(<div key={i} className="chat-note small muted">{msg.text}</div>);
+    else if (msg.role === "notice") {
+      const notice = msg.notice === "noReply" ? T.noReply : msg.notice === "unreachable" ? T.unreachable(msg.text || "") : msg.text;
+      items.push(<div key={i} className="chat-note small muted">{notice}</div>);
+    }
     else (msg.parts || []).forEach((p, j) => {
       const k = `${i}.${j}`;
       if (p.type === "text") items.push(<div key={k} className="chat-msg bot"><Md text={p.text} D={D} /></div>);

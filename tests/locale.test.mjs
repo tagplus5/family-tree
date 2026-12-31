@@ -43,6 +43,18 @@ test("a viewer with grants but no member row can pin a language across trees", a
   assert.ok(admin.data.members.every((m) => !("ui_locale" in m)));
 });
 
+test("saving a language does not invalidate tree bundles or search indexes", async () => {
+  const { env, me, save } = setup();
+  const version = () => env.DB.prepare("SELECT value FROM meta WHERE key = 'data_version'").first("value");
+  // The first client call completes the test database's optional GEDCOM X upgrade.
+  assert.equal((await me(reader)).uiLocale, null);
+  const before = await version();
+  assert.ok(before);
+  assert.equal((await save(reader, { locale: "es" })).status, 200);
+  assert.equal((await me(reader)).uiLocale, "es");
+  assert.equal(await version(), before);
+});
+
 test("choosing any supported language preserves the owner and linked person", async () => {
   const { me, save } = setup();
   const before = await me(owner);

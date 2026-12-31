@@ -90,7 +90,7 @@ def parse_date(raw):
 
 def date_parts(pd):
     """Neutral display values only. Keep the original text, precision and the legacy sort key separate."""
-    if not pd or pd["year"] is None:
+    if not pd or pd["year"] is None or (pd.get("month") or 0) > 12:
         return None
 
     def point(parsed):
@@ -108,8 +108,9 @@ def date_parts(pd):
     interval = between or re.fullmatch(r"from\s+(.+?)\s+to\s+(.+)", pd["text"], re.I)
     if interval:
         a, b = map(parse_date, interval.groups())
-        if a and a["year"] and b and b["year"]:
-            return {**point(a), "qualifier": "between" if between else "from", "end": point(b)}
+        if not all(p and p["year"] and (p.get("month") or 0) <= 12 for p in (a, b)):
+            return None
+        return {**point(a), "qualifier": "between" if between else "from", "end": point(b)}
     parts = point(pd)
     if pd.get("approx"):
         q = pd.get("qualifier")
@@ -118,26 +119,23 @@ def date_parts(pd):
 
 
 def fmt_date(pd):
-    if not pd or pd.get("year") is None:
+    parts = date_parts(pd)
+    if not parts:
         return pd["text"] if pd else ""
     names = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    parts = []
-    if pd.get("day") and pd.get("month"):
-        parts.append(str(pd["day"]))
-    if pd.get("month"):
-        parts.append(names[pd["month"]])
-    parts.append(str(pd["year"]))
-    s = " ".join(parts)
-    q = pd.get("qualifier")
-    if pd.get("range"):
-        return f"{pd['range'][0]}–{pd['range'][1]}"
-    if q in ("bef", "before"):
-        return "before " + s
-    if q in ("aft", "after"):
-        return "after " + s
-    if pd.get("approx"):
-        return "c. " + s
-    return s
+
+    def point(p):
+        return " ".join(str(x) for x in (p.get("day"), names[p.get("month", 0)], p["year"]) if x)
+
+    start, q = point(parts), parts.get("qualifier")
+    if "end" in parts:
+        end = point(parts["end"])
+        if q == "between":
+            return f"between {start} and {end}"
+        if q == "from":
+            return f"from {start} to {end}"
+        return f"{start}–{end}"
+    return {"before": "before ", "after": "after ", "about": "c. "}.get(q, "") + start
 
 
 def clean_place(p):
@@ -223,9 +221,8 @@ def main(ged_path, data_dir, out_dir, raw_out=None):
         issues.append(item)
 
     def issue_date(summary):
-        # Match checkIssues. Never include a range endpoint absent from the message.
         parts = summary.get("dateParts")
-        if not parts or parts.get("qualifier") in ("between", "from"):
+        if not parts:
             return {"date": summary["date"]}
         return {"date": summary["date"], "dateParts": parts}
 

@@ -57,6 +57,7 @@ test("qualified, partial and range dates use actual precision and leave the Engl
   assert.equal(raw.people.I2.birth.dateParts?.month, 5);
   const en = await localizers("en"), ru = await localizers("ru"), uk = await localizers("uk"), es = await localizers("es");
   assert.equal(en.tree(raw).people.I1.birth.date, "c. 7 Mar 1990");
+  assert.equal(en.tree(raw).people.I2.events[5].dateDisplay, "between 2 Jan 1973 and Feb 1975");
   const russian = ru.tree(raw);
   assert.equal(russian.people.I1.birth.date, "около 7 марта 1990");
   assert.equal(russian.people.I1.events[0].dateDisplay, russian.people.I1.birth.date);

@@ -143,7 +143,7 @@ npm run screenshots     # regenerate docs/screenshots from the example family
 ```
 
 - The site is React and TypeScript in `web/src`. The Worker is plain ES modules in `worker/`. The Python tools in `tools/` use only the standard library.
-- Keep interface text and API messages in the matching files under `strings/{en,ru,uk,es}/`. Use `useStrings()` or `useLabels()` inside components. Keep stored keys, operation values and authored data independent of the display language. Run `npm run check:strings`, `npm run typecheck` and `node --test tests/strings.test.mjs` after catalog edits.
+- Keep interface text and API messages in the matching files under `strings/{en,ru,uk,es}/`. Use `useStrings()` or `useLabels()` inside components. Keep stored keys, operation values and authored data independent of the display language. The site uses `strings/en/provenance.ts` for generated text saved in shared history. Run `npm run check:strings`, `npm run typecheck` and `node --test tests/strings.test.mjs` after catalog edits.
 - `GET /api/me` returns `uiLocale`. Signed-in viewers can save their own choice with `PUT /api/me/locale` and a JSON body such as `{"locale":"uk"}`. The site sends `X-UI-Locale` on API requests for translated messages. Other clients receive English by default.
 - Test against the fictional family in `example/`, never against real data. [AGENTS.md](AGENTS.md) has the full conventions.
 - `npm install` turns on git hooks that block private data from commits. Don't bypass them.

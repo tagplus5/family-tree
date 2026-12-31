@@ -2,6 +2,7 @@
 // change, fix it in the tree (citing the finding's sources), keep the tree as is, reopen, or discuss.
 import { useEffect, useRef } from "react";
 import { useData } from "../../data";
+import { provenance } from "../../../../strings/en/provenance.ts";
 import { CitationFields, fillCitation, findingCitations, readCitation } from "../../ops";
 import { useLabels, useStrings } from "../../i18n";
 import { Finding, useWho } from "../../ui";
@@ -25,7 +26,7 @@ export function FindingWithActions({ f }: { f: any }) {
   const res = f.resolution;
   const target = targetFact(p, f);
   const cites = findingCitations(f);
-  const reason = T.reason(f.id, f.finding).slice(0, 1000);
+  const reason = provenance.findings.reason(f.id, f.finding).slice(0, 1000);
 
   async function act(a: string) {
     try {
@@ -36,7 +37,7 @@ export function FindingWithActions({ f }: { f: any }) {
         const note = prompt(f.kind === "confirmed" ? T.keepNotePrompt : T.keepWhyPrompt, "");
         if (note === null) return;
         if (f.kind !== "confirmed" && !note.trim()) return alert(T.keepWhyRequired);
-        await api("PATCH", `findings/${f.id}`, { status: "dismissed", note: note.trim() || T.noted, version: f.version });
+        await api("PATCH", `findings/${f.id}`, { status: "dismissed", note: note.trim() || provenance.findings.noted, version: f.version });
         reloadPage();
       } else if (a === "reopen") {
         await api("PATCH", `findings/${f.id}`, { status: "open", version: f.version });
@@ -45,7 +46,7 @@ export function FindingWithActions({ f }: { f: any }) {
         setFix(null);
         setVerify({ fid: target.fid, at: "finding", finding: f.id, preset: {
           status: a === "verify" ? "verified" : "disputed",
-          note: a === "verify" ? T.confirmedBy(cites.map((x: any) => x.title).join("; ") || T.theRecord, f.finding) : f.finding,
+          note: a === "verify" ? provenance.findings.confirmedBy(cites.map((x: any) => x.title).join("; "), f.finding) : f.finding,
           citation: cites[0], finding: f.id, resolves: [f.id], reason,
         } });
       } else if (a === "apply") {

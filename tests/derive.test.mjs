@@ -124,8 +124,8 @@ const DATES = {
   "bef 1 Jan 1900": [{ approx: true, qualifier: "bef", month: 1, day: 1, sort: 19000100 }, "before 1 Jan 1900"],
   "before 1900": [{ qualifier: "before", sort: 19000614 }, "before 1900"],
   "aft 1880": [{ qualifier: "aft", sort: 18800615 }, "after 1880"],
-  // quirk: "between" keeps the last year
-  "bet 1900 and 1910": [{ approx: true, qualifier: "bet", year: 1910, sort: 19100615 }, "c. 1910"],
+  // Keep the existing sort key while displaying each recorded endpoint at its own precision.
+  "bet 1900 and 1910": [{ approx: true, qualifier: "bet", year: 1910, sort: 19100615 }, "between 1900 and 1910"],
   "1900-1910": [{ approx: true, range: [1900, 1910], year: 1905, sort: 19050615 }, "1900–1910"],
   "1900 - 1911": [{ range: [1900, 1911], year: 1905 }, "1900–1911"],
   "5/13/1963": [{ nonstandard: true, year: 1963, month: 5, day: 13, sort: 19630513 }, "13 May 1963"],
@@ -160,8 +160,25 @@ test("parseDate / fmtDate edge cases match build.py", async (t) => {
   assert.equal(parseDate(""), null);
   assert.equal(parseDate(null), null);
   assert.equal(fmtDate(null), "");
-  // build.py crashes (IndexError) on a month > 12 from m/d/y; we only check the parse
   assert.equal(parseDate("13/05/1990").sort, 19901305);
+});
+
+test("the English site and Python preview keep interval endpoints separate", () => {
+  const intervals = {
+    "BET 2 JAN 1973 AND FEB 1975": "between 2 Jan 1973 and Feb 1975",
+    "FROM MAR 1973 TO 4 APR 1975": "from Mar 1973 to 4 Apr 1975",
+    "BET 1973 AND unknown": "BET 1973 AND unknown",
+    "13/05/1990": "13/05/1990",
+  };
+  const dates = Object.keys(intervals);
+  const r = spawnSync("python3", ["-c", `
+import json, sys
+from build import fmt_date, parse_date
+print(json.dumps([fmt_date(parse_date(x)) for x in sys.argv[1:]]))
+`, ...dates], { cwd: path.join(ROOT, "tools"), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), Object.values(intervals));
+  assert.deepEqual(dates.map((date) => fmtDate(parseDate(date))), Object.values(intervals));
 });
 
 test("displayName", () => {

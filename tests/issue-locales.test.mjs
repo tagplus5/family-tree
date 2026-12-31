@@ -58,8 +58,10 @@ test("a missing name is distinguishable from a literal name without disclosing a
   const records = derive({ raw: { people, families, sources: {}, media: {} } }).issues;
   const [missing, literal] = records.filter((i) => i.kind === "born-after-parent-death");
   assert.notDeepEqual(missing.params.name, literal.params.name);
-  assert.doesNotMatch(JSON.stringify([missing, literal]), /1901|"A"|"B"/);
+  assert.doesNotMatch(JSON.stringify([missing, literal]), /"A"|"B"/);
+  assert.match(missing.message, /between 1901 and 1905/);
   const { issues } = await import("../strings/es/issues.ts");
+  assert.match(issues.message(missing, {}), /entre 1901 y 1905/);
   assert.doesNotMatch(issues.message(missing, {}), /Unknown/);
   assert.match(issues.message(literal, {}), /Unknown/);
 });

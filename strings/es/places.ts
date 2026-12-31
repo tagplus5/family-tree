@@ -157,10 +157,5 @@ export const places = {
     removeConfirm: (name: string) => `¿Eliminar ${name}? Los datos conservarán el texto original del lugar. Puedes deshacer esta acción desde el historial.`,
     mergeConfirm: (drop: string, keep: string) => `¿Trasladar los datos de ${drop} a ${keep} y fusionar los registros?`,
     suggested: "Se ha enviado la propuesta para que la revise un editor.",
-    reasonSame: (texts: string, place: string) => `Asociar «${texts}» con ${place} en el mapa`,
-    reasonNew: (name: string) => `Añadir el lugar ${name}`,
-    reasonEdit: (name: string) => `Modificar el lugar ${name}`,
-    reasonMerge: (drop: string, keep: string) => `Fusionar el lugar ${drop} con ${keep}`,
-    reasonRemove: (name: string) => `Eliminar el lugar ${name}`,
   },
 } as const;

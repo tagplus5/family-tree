@@ -9,8 +9,12 @@ let srv, browser;
 before(async () => {
   srv = await startDevServer({ port: 0, quiet: true, site: resolve(process.env.E2E_SITE || "dist/site") });
   browser = await chromium.launch();
-  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow"]) {
+  for (const principal of ["reader", "other", "retry", "chart", "denied", "offline", "slow", "footer", "suggest"]) {
     await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'member' FROM trees")
+      .bind(principal + "@example.test").run();
+  }
+  for (const principal of ["editor", "chat"]) {
+    await srv.env.DB.prepare("INSERT INTO grants (principal,tree_id,role) SELECT ?,id,'editor' FROM trees")
       .bind(principal + "@example.test").run();
   }
 });
@@ -63,6 +67,18 @@ test("four languages beside the theme, keyboard access and explicit pinning of a
   assert.equal(await other.locator("main h1").innerText(), "People");
 });
 
+test("the shared footer displays the same calendar day in the current language", async (t) => {
+  const page = await open(t, "footer", "fr-FR", "/people", (p) =>
+    p.route(/\/api\/tree\?/, async (r) => {
+      const tree = await (await r.fetch()).json();
+      await r.fulfill({ json: { ...tree, generated: "2024-05-01" } });
+    }));
+  const footer = page.locator("#footer-meta");
+  assert.match(await footer.innerText(), /May 1, 2024/);
+  await choose(page, "es");
+  assert.match(await footer.innerText(), /1.*may.*2024/);
+});
+
 test("language changes keep filters, the current tree and unsaved edits", async (t) => {
   let loads = 0;
   const page = await open(t, "owner", "en-US", "/people?q=Eva", (p) => {
@@ -90,6 +106,71 @@ test("language changes keep filters, the current tree and unsaved edits", async 
   await page.reload();
   await page.locator("#language").waitFor();
   assert.equal(await lang(page), "ru");
+});
+
+test("owner preview never restores a hidden relationship when switching languages", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO members (principal, person_id, is_owner, created_at) VALUES ('preview@example.test','I2',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('limited','Limited','{"exclude_people":["I2"]}');`);
+  const page = await open(t, "preview", "es-MX", "/person/I4", (p) =>
+    p.addInitScript(() => sessionStorage.setItem("previewView", "limited")));
+  const result = page.locator("#w-rel-out p").first();
+  assert.match(await result.innerText(), /ningún vínculo/);
+  await choose(page, "en");
+  assert.match(await result.innerText(), /No connection found/);
+  assert.equal(await page.locator("#w-rel-show").count(), 0);
+});
+
+test("shared edits and suggestions keep generated reasons stable and preserve authored notes", async (t) => {
+  const note = "Example — café № 1";
+  for (const [principal, endpoint] of [["editor", "edit"], ["suggest", "proposals"]]) {
+    const page = await open(t, principal, "es-MX", "/place/leeds");
+    const path = "/api/" + endpoint;
+    await page.route((url) => url.pathname === path, (r) => r.fulfill({ status: 409, json: { error: "Example conflict" } }));
+    await page.locator(".place-layout aside .btn-row .btn").first().click();
+    const form = page.locator(".place-form");
+    await form.locator("textarea").fill(note);
+    for (const locale of ["es", "uk"]) {
+      if (locale !== "es") await choose(page, locale);
+      const request = page.waitForRequest((r) => new URL(r.url()).pathname === path);
+      await form.locator("button.primary").click();
+      const data = (await request).postDataJSON();
+      const payload = data.payload || data;
+      assert.equal(payload.reason, "Change the place Leeds, England");
+      assert.equal(payload.ops[0].note, note);
+      if (data.payload) assert.equal(data.rationale, payload.reason);
+    }
+  }
+});
+
+test("an open desktop chat leaves the language choices accessible and keeps its draft without refetching", async (t) => {
+  let loads = 0;
+  const page = await open(t, "chat", "en-US", "/people", async (p) => {
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.addInitScript(() => localStorage.setItem("chat:all", "example"));
+    await p.route("**/api/me", async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), ai: true } }));
+    await p.route("**/api/chat/example?*", (r) => {
+      loads++;
+      return r.fulfill({ json: { messages: [{ role: "user", text: "Earlier message" }], changes: [], busy: false } });
+    });
+  });
+  await page.locator(".chat-fab").click();
+  await page.locator(".chat-msg.me").waitFor();
+  const draft = page.locator(".chat-form textarea");
+  await draft.fill("Keep my draft");
+  await page.locator("#language").press("Space");
+  await page.keyboard.press("End");
+  const visible = await page.locator('#language-options [lang="es"]').evaluate((button) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+  const saved = waitForSave(page);
+  await page.keyboard.press("Enter");
+  await saved;
+  await page.locator('html[lang="es"] #language[aria-busy="false"]').waitFor();
+  assert.equal(await draft.inputValue(), "Keep my draft");
+  assert.deepEqual({ visible, focused: await page.locator("#language:focus").count(), loads },
+    { visible: true, focused: 1, loads: 1 });
 });
 
 test("the header leaves an open tree profile and its zoom intact", async (t) => {
