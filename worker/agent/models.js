@@ -5,6 +5,8 @@
 // still apply as fallbacks. Ids are Workers AI ids (@cf/…, billed to the Workers plan) or AI Gateway ids
 // (anthropic/…, openai/…, which need gateway credits or a provider key stored on the gateway).
 
+export const ASTRA = "openai/gpt-6.3-astra";
+
 /** Published prices (USD per million tokens) and context windows, from the Workers AI and AI Gateway catalogs.
  *  `effort` lists the effort levels the model really has; others are raised to the next one up by Pi. */
 export const MODELS = {
@@ -21,6 +23,9 @@ export const MODELS = {
   "@cf/moonshotai/kimi-k2.7-code": { window: 262144, input: 0.95, output: 4.00, cacheRead: 0.19, retires: "2026-11-20" },
   "@cf/zai-org/glm-5.3-flash": { window: 1048576, input: 0.15, output: 0.50, cacheRead: 0.03, retires: "2026-11-20" },
   // through AI Gateway (needs gateway credits or a stored provider key)
+  [ASTRA]: { window: 1050000, input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, gateway: true,
+    tiers: [{ inputTokensAbove: 272000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 }],
+    effort: ["low", "medium", "high", "xhigh", "max"] },
   "anthropic/claude-sonnet-5-5": { window: 1000000, input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, gateway: true },
   "anthropic/claude-haiku-5-5": { window: 1000000, input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, gateway: true },
   "anthropic/claude-opus-5-5": { window: 1000000, input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, gateway: true },
@@ -42,15 +47,32 @@ export const AGENTS = {
   story_checks: { model: "@cf/qwen/qwen3.8-27b", effort: "medium", legacy: "AI_CONTENT_EFFORT" },
 };
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+export const DEFAULT_VISION = "@cf/google/gemma-4-26b-a4b-it";
+
+// Chat history can include private file excerpts. Only an explicit per-task model, permission and
+// assistant gateway together authorize external inference. A shared AI_MODEL never opts a task in.
+export function assistantRoute(env) {
+  const mode = env.AI_ASSISTANT_EXTERNAL;
+  const id = String(env.AI_ASSISTANT_GATEWAY_ID || "").trim();
+  const chat = String(env.AI_MODEL_CHAT || "").trim();
+  const vision = String(env.AI_MODEL_VISION || "").trim();
+  const configured = String(env.AI_MODEL_CHAT || env.AI_MODEL || "").trim();
+  const localChat = configured.startsWith("@cf/") ? configured : AGENTS.chat.model;
+  const externalChat = id && (mode === "chat" || mode === "both") && /^(openai|anthropic)\/[\w-][\w.-]*$/.test(chat);
+  const externalVision = id && (mode === "vision" || mode === "both") && /^openai\/[\w-][\w.-]*$/.test(vision);
+  return {
+    chat: externalChat ? chat : localChat,
+    vision: externalVision || vision.startsWith("@cf/") ? vision : DEFAULT_VISION,
+    gateway: externalChat || externalVision ? { id, collectLog: false, skipCache: true } : undefined,
+  };
+}
 
 /** {model, effort} for one agent from the dashboard variables, falling back to the defaults above. */
 export function agentModel(env, agent) {
   const d = AGENTS[agent];
   if (!d) throw new Error(`unknown agent ${agent}`);
   const key = agent.toUpperCase();
-  const configured = String(env[`AI_MODEL_${key}`] || env.AI_MODEL || d.model).trim();
-  // Chat history can contain private file excerpts. Keep its inference on Workers AI, including after a model change.
-  const model = agent === "chat" && !configured.startsWith("@cf/") ? d.model : configured;
+  const model = agent === "chat" ? assistantRoute(env).chat : String(env[`AI_MODEL_${key}`] || env.AI_MODEL || d.model).trim();
   const e = String(env[`AI_EFFORT_${key}`] || env[d.legacy] || d.effort).trim();
   return { model, effort: LEVELS.includes(e) ? e : d.effort };
 }
@@ -65,7 +87,9 @@ export const modelSpec = (id) => `cloudflare/${id}`;
 export function costOf(usage = {}, modelId) {
   const flue = usage.cost && usage.cost.total;
   if (flue > 0) return flue;
-  const m = modelInfo(modelId);
+  const info = modelInfo(modelId);
+  const tokens = (usage.input || 0) + (usage.cacheRead || 0) + (usage.cacheWrite || 0);
+  const m = info.tiers?.find((tier) => tokens > tier.inputTokensAbove) || info;
   return ((usage.input || 0) * m.input + (usage.output || 0) * m.output + (usage.cacheRead || 0) * (m.cacheRead ?? m.input)
     + (usage.cacheWrite || 0) * (m.cacheWrite ?? m.input)) / 1e6;
 }

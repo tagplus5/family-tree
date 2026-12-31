@@ -304,6 +304,7 @@ export const api = {
     editorsOnly: "The assistant is for editors.",
     notSetUp: "The assistant isn't set up yet: the agents aren't built into this Worker. See docs/agents/operations.md → Page assistant.",
     noSuchChat: "No such chat.",
+    routeChanged: "The assistant's model settings changed. Start a new chat to keep this conversation private.",
     noSuchChange: "No such change.",
     saySomething: "Say something.",
     tooLong: (max: number) => `Keep messages under ${max} characters.`,

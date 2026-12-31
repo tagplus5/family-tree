@@ -2,9 +2,9 @@
 import { S } from "../../strings/index.ts";
 import { documentType } from "../documents.ts";
 import { BudgetError, checkDaily, costOf } from "./config.js";
+import { assistantRoute, ASTRA, DEFAULT_VISION } from "./models.js";
 
 const T = S.api.chat.files;
-const VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT = 10_000;
 const CONVERT = {
@@ -89,9 +89,11 @@ Describe what is actually visible. Transcribe legible words, dates, names and pl
 
 async function inspectImage(env, bytes, mime, focus, meter) {
   await checkDaily(env, undefined, { chat: true });
-  const result = await env.AI.run(VISION_MODEL, {
-    max_completion_tokens: 1600, temperature: 0, store: false,
-    chat_template_kwargs: { enable_thinking: false },
+  const { vision, gateway } = assistantRoute(env);
+  const payload = {
+    max_completion_tokens: 1600, store: false,
+    ...(vision === DEFAULT_VISION && { temperature: 0, chat_template_kwargs: { enable_thinking: false } }),
+    ...(vision === ASTRA && { reasoning_effort: "low" }),
     messages: [
       { role: "system", content: VISION_INSTRUCTIONS },
       { role: "user", content: [
@@ -99,9 +101,11 @@ async function inspectImage(env, bytes, mime, focus, meter) {
         { type: "image_url", image_url: { url: `data:${mime};base64,${bytes.toBase64()}` } },
       ] },
     ],
-  });
+  };
+  const result = vision.startsWith("@cf/") ? await env.AI.run(vision, payload) : await env.AI.run(vision, payload, { gateway });
   const input = result.usage?.prompt_tokens ?? 2500, output = result.usage?.completion_tokens ?? 1600;
-  await meter?.({ input, output, cost: costOf({ input, output }, VISION_MODEL) });
+  const cacheRead = Math.min(input, result.usage?.prompt_tokens_details?.cached_tokens ?? 0);
+  await meter?.({ input, output, cost: costOf({ input: input - cacheRead, cacheRead, output }, vision) });
   const text = result.choices?.[0]?.message?.content ?? result.response;
   return typeof text === "string" ? text.trim() : "";
 }
