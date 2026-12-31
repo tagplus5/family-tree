@@ -23,7 +23,7 @@ export const MODELS = {
   "@cf/moonshotai/kimi-k2.7-code": { window: 262144, input: 0.95, output: 4.00, cacheRead: 0.19, retires: "2026-11-20" },
   "@cf/zai-org/glm-5.3-flash": { window: 1048576, input: 0.15, output: 0.50, cacheRead: 0.03, retires: "2026-11-20" },
   // through AI Gateway (needs gateway credits or a stored provider key)
-  [ASTRA]: { window: 1050000, input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, gateway: true,
+  [ASTRA]: { window: 1050000, maxTokens: 128000, input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, gateway: true,
     tiers: [{ inputTokensAbove: 272000, input: 16, output: 60, cacheRead: 0.8, cacheWrite: 20 }],
     effort: ["low", "medium", "high", "xhigh", "max"] },
   "anthropic/claude-sonnet-5-5": { window: 1000000, input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, gateway: true },

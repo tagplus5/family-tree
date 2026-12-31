@@ -13,10 +13,10 @@ export function assistantProvider(env) {
   const models = binding.getModels().map((model) => ({ ...model, provider: ID }));
   // The pinned Pi catalog predates Astra 6.3. Without metadata Flue skips reasoning and compaction.
   if (chat === ASTRA && !models.some((m) => m.id === ASTRA)) {
-    const { window, input, output, cacheRead, cacheWrite, tiers } = modelInfo(ASTRA);
+    const { window, maxTokens, input, output, cacheRead, cacheWrite, tiers } = modelInfo(ASTRA);
     models.push({
       id: ASTRA, provider: ID, name: "GPT-6.3 Astra", api: "openai-responses", baseUrl: "",
-      reasoning: true, input: ["text", "image"], contextWindow: window, maxTokens: 128000,
+      reasoning: true, input: ["text", "image"], contextWindow: window, maxTokens,
       cost: { input, output, cacheRead, cacheWrite, tiers }, thinkingLevelMap: { off: null, minimal: null },
     });
   }
