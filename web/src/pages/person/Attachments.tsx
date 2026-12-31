@@ -138,7 +138,7 @@ export function Attachments() {
   // everyone else in this view the same file is attached to
   const linkedTo = (file: string) => Object.entries(((D.research as any).media || {}) as Record<string, DocumentItem[]>)
     .filter(([pid, items]) => pid !== id && D.people[pid] && !D.people[pid].private && items.some((m) => m.file === file)).map(([pid]) => pid);
-  if (!live || p.private || D.scope?.view.media === false) return null;
+  if (!D.me || p.private || D.scope?.view.media === false) return null;
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -179,15 +179,15 @@ export function Attachments() {
           {linkedTo(item.file).length > 0 && <div className="small">{T.alsoOn} {linkedTo(item.file).map((pid, i) => <span key={pid}>{i > 0 && ", "}<PersonLink id={pid} /></span>)}</div>}
           <div className="btn-row doc-acts">
             <DocumentLinks item={item} inline />
-            {!D.previewView && <LinkMore item={item} others={linkedTo(item.file)} />}
-            {!D.previewView && <button className="btn sm" onClick={() => {
+            {live && <LinkMore item={item} others={linkedTo(item.file)} />}
+            {live && <button className="btn sm" onClick={() => {
               const shared = linkedTo(item.file).length > 0;
               if (confirm(shared ? T.removeHereConfirm : T.removeConfirm)) void change([{ op: "media.detach", person: id, file: item.file }], { reason: provenance.attachments.removeReason });
             }}>{linkedTo(item.file).length ? (editor ? T.removeHere : T.suggestRemoveHere) : (editor ? T.remove : T.suggestRemove)}</button>}
           </div>
         </li>
       ))}</ul> : <p className="muted small">{T.none}</p>}
-      {!D.previewView && <div className="btn-row">
+      {live && <div className="btn-row">
         <button className="btn" disabled={busy} aria-expanded={kind === "attachment"} onClick={() => { setKind("attachment"); setError(null); setSent(false); }}>{T.addAttachment}</button>
         <button className="btn" disabled={busy} aria-expanded={kind === "report"} onClick={() => { setKind("report"); setError(null); setSent(false); }}>{T.addReport}</button>
       </div>}

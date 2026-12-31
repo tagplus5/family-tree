@@ -13,7 +13,7 @@ interface Data {
   account: Account | null;
   tree: string | null;          // the tree id being viewed (null when previewing locally with tools/serve.py)
   editor: boolean;              // may change the tree directly
-  live: boolean;                // the API supports writes (false on the static preview)
+  live: boolean;                // live editing and account-wide reads are disabled in both previews
   ai: boolean;                  // the agents are set up and this viewer may use them
   branches: Record<string, Branch>;
   people: Person[];
@@ -137,13 +137,15 @@ function TreeProvider({ raw, children }: { raw: Tree; children: ReactNode }) {
   }, [tree]);
   const value = useMemo<Data>(() => {
     const D = localizeTree(raw, S.locale, S.genealogy);
-    const account = D.account || null, role = D.me ? D.me.role : "owner";
+    // The preview has its own tree, graph and media reads. Other API calls use the owner's full grant.
+    const account = D.account && D.previewView ? { ...D.account, isOwner: false } : D.account || null;
+    const role = D.me ? D.me.role : "owner";
     const editor = role === "owner" || role === "editor";
     const branches: Record<string, Branch> = {};
     for (const b of D.research.branches || []) branches[b.key] = b;
     branches.home = { key: "home", label: S.common.branches.home, color: "var(--b-home)" };
     branches.other = { key: "other", label: S.common.branches.other, color: "var(--b-other)" };
-    return { D, account, tree, editor, live: !!D.me, ai: !!account?.ai && editor, branches, people: Object.values(D.people), api };
+    return { D, account, tree, editor, live: !!D.me && !D.previewView, ai: !!account?.ai && editor, branches, people: Object.values(D.people), api };
   }, [raw, S, tree, api]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

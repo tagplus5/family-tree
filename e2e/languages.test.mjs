@@ -244,6 +244,47 @@ test("owner preview never restores a hidden relationship when switching language
   assert.equal(await page.locator("#w-rel-show").count(), 0);
 });
 
+test("a limited preview only reads the selected view while the owner switches languages and pages", async (t) => {
+  srv.env.DB.exec(`
+    INSERT INTO members (principal, is_owner, created_at) VALUES ('view-only@example.test',1,'2024-01-01');
+    INSERT INTO views (id,name,filter) VALUES ('no-research','Limited','{"research":false,"exclude_people":["I2"]}');`);
+  const reads = [];
+  const page = await open(t, "view-only", "es", "/person/I4", async (p) => {
+    await p.clock.install();
+    await p.addInitScript(() => {
+      if (location.hash === "#/person/I4") sessionStorage.setItem("previewView", "no-research");
+    });
+    p.on("request", (r) => {
+      const url = new URL(r.url());
+      if (!url.pathname.startsWith("/api/") || ["/api/me", "/api/me/locale"].includes(url.pathname)) return;
+      if (["/api/tree", "/api/graph/path"].includes(url.pathname) && url.searchParams.get("preview_view") === "no-research") return;
+      reads.push(url.pathname);
+    });
+  });
+  await page.locator("#w-rel-out p").first().waitFor();
+  await choose(page, "uk");
+  const controls = await page.locator('#w-edit, #w-me, #ph-add, a[href="#/admin"]').count();
+  await page.goto(srv.url + "/#/research/todo");
+  await page.locator('a.on[href="#/research/todo"]').waitFor();
+  const liveTasks = await page.locator('#td-new, a[href="#/research/queue"]').count();
+  await page.goto(srv.url + "/#/research/queue");
+  await page.locator('a.on[href="#/research/todo"]').waitFor({ state: "detached" });
+  await page.goto(srv.url + "/#/search?q=family");
+  await page.locator("#search-all").waitFor();
+  await page.clock.fastForward(1000);
+  await choose(page, "ru");
+  await page.goto(srv.url + "/#/admin");
+  await page.locator("#search-all").waitFor({ state: "detached" });
+  await page.locator(".preview-bar").waitFor();
+  assert.deepEqual(reads, []);
+  assert.equal(controls + liveTasks, 0);
+  assert.equal(await lang(page), "ru");
+  await page.locator(".preview-bar button").click();
+  await page.locator('[data-preview="no-research"]').waitFor();
+  assert.equal(await page.locator(".preview-bar").count(), 0);
+  assert.equal(await lang(page), "ru");
+});
+
 test("shared edits and suggestions keep generated reasons stable and preserve authored notes", async (t) => {
   const note = "Example — café № 1";
   for (const [principal, endpoint] of [["editor", "edit"], ["suggest", "proposals"]]) {

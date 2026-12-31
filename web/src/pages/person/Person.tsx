@@ -134,13 +134,13 @@ function PersonPage() {
           {mentions.length > 0 && <p className="small story-mentions" style={{ margin: "0 0 20px" }}><span className="muted">{stories.length ? T.alsoMentionedIn : T.mentionedIn}</span>{" "}
             {mentions.map((s, i) => <span key={s.slug}>{i > 0 && " · "}<Link to={`/story/${s.slug}`}>{s.title}</Link>{s.era && <> <span className="muted">({s.era})</span></>}</span>)}</p>}
           <Profile />
-          {live && <Graph />}
+          {D.me && <Graph />}
           <LifeEvents />
           {!p.private && (D.scope?.view.research !== false) && <Research />}
           <Sources />
         </div>
       </div>
-      {live && !p.private && <Work />}
+      {D.me && !p.private && <Work />}
     </div>
   );
 }

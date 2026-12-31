@@ -24,7 +24,7 @@ export function Photos() {
   const { id, p, openForm } = usePerson();
   const list: any[] = (((D.research as any).media || {})[id] || []).filter(inGallery);
   const [open, setOpen] = useState<any | null>(null);
-  if (!live) return ( // the static preview (tools/serve.py): no API, nothing to change
+  if (!D.me) return ( // the static preview (tools/serve.py): no API, nothing to change
     <section className="card side side-photos" id="w-photos">
       <h2>{T.title}</h2>
       {list.length ? <div className="photo-grid">{list.map((m, i) => (
@@ -44,7 +44,7 @@ export function Photos() {
         </figure>
       ))}</div> : <p className="muted small">{T.none}</p>}
       {gedcomOnly > 0 && <p className="small muted">{T.notUploaded(gedcomOnly)}</p>}
-      <div className="btn-row"><button className="btn" id="ph-add" onClick={() => { openForm("photo"); requestAnimationFrame(() => document.getElementById("w-edit")?.scrollIntoView({ behavior: "smooth", block: "start" })); }}>{editor ? T.add : T.suggestAdd}</button></div>
+      {live && <div className="btn-row"><button className="btn" id="ph-add" onClick={() => { openForm("photo"); requestAnimationFrame(() => document.getElementById("w-edit")?.scrollIntoView({ behavior: "smooth", block: "start" })); }}>{editor ? T.add : T.suggestAdd}</button></div>}
       {open && <Lightbox m={open} onClose={() => setOpen(null)} />}
     </section>
   );
@@ -57,7 +57,7 @@ const linkedTo = (D: any, id: string, file: string) => Object.entries((D.researc
 function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
   const S = useStrings(), T = S.person.photos;
   const { MEDIA_TYPES } = useLabels();
-  const { D, editor, tree } = useData();
+  const { D, editor, tree, live } = useData();
   const { id, change } = usePerson();
   const dlg = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState(false);
@@ -77,15 +77,17 @@ function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
         {m.note && <p className="small">{m.note}</p>}{m.source && <p className="small">{T.source(((D.sources as any)[m.source] || {}).title || m.source)}</p>}
         <div className="btn-row">
           {attached && <a className="btn" href={documentUrl(m.file, tree, D.previewView)} download>{S.person.attachments.download}</a>}
-          {attached && !D.previewView && <LinkMore item={m} others={linkedTo(D, id, m.file)} />}
-          {!m.portrait && !pdf && !attached && <button className="btn primary" data-a="main" onClick={async () => { if (await change([{ op: "media.set_primary", person: id, file: m.file }], { reason: provenance.photos.makeMainReason })) done(); }}>{editor ? T.makeMain : T.suggestMain}</button>}
-          <button className="btn" data-a="edit" onClick={() => setEditing((x) => !x)}>{T.editDetails}</button>
-          <button className="btn" data-a="remove" onClick={async () => {
-            if (!confirm(T.removeConfirm)) return;
-            if (await change([{ op: "media.detach", person: id, file: m.file }], { reason: provenance.photos.removeReason })) done();
-          }}>{editor ? T.remove : T.suggestRemove}</button>
+          {live && <>
+            {attached && <LinkMore item={m} others={linkedTo(D, id, m.file)} />}
+            {!m.portrait && !pdf && !attached && <button className="btn primary" data-a="main" onClick={async () => { if (await change([{ op: "media.set_primary", person: id, file: m.file }], { reason: provenance.photos.makeMainReason })) done(); }}>{editor ? T.makeMain : T.suggestMain}</button>}
+            <button className="btn" data-a="edit" onClick={() => setEditing((x) => !x)}>{T.editDetails}</button>
+            <button className="btn" data-a="remove" onClick={async () => {
+              if (!confirm(T.removeConfirm)) return;
+              if (await change([{ op: "media.detach", person: id, file: m.file }], { reason: provenance.photos.removeReason })) done();
+            }}>{editor ? T.remove : T.suggestRemove}</button>
+          </>}
         </div>
-        <form className="filters lb-edit" hidden={!editing} onSubmit={async (ev) => {
+        {live && <form className="filters lb-edit" hidden={!editing} onSubmit={async (ev) => {
           ev.preventDefault();
           const form = ev.currentTarget, set: Record<string, string> = {};
           for (const k of ["caption", "type", "date", "place", "note"]) set[k] = String((form.elements.namedItem(k) as HTMLInputElement).value).trim();
@@ -97,7 +99,7 @@ function Lightbox({ m, onClose }: { m: any; onClose: () => void }) {
           <input name="place" defaultValue={m.place || ""} placeholder={T.place} style={{ flex: 1, minWidth: 160 }} />
           <input name="note" defaultValue={m.note || ""} placeholder={T.note} style={{ flexBasis: "100%" }} />
           <button className="btn primary">{editor ? T.save : T.suggest}</button>
-        </form>
+        </form>}
       </div>
     </dialog>,
     document.body,

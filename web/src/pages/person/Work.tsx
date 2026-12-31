@@ -19,18 +19,20 @@ const el = (f: F, k: string) => f.elements.namedItem(k) as HTMLInputElement | nu
 const val = (f: F, k: string) => (el(f, k)?.value) || "";
 
 export function Work() {
-  const { ai, people, D } = useData();
+  const { ai, people, D, live } = useData();
   const { p } = usePerson();
   return (
     <div className="work-grid">
       <Related />
-      <Editor />
-      {D.scope?.view.notes !== false && <Comments />}
-      <History />
-      {ai && !p.private && <AiResearch />}
-      {ai && !p.private && <FindRelatives />}
+      {live && <>
+        <Editor />
+        {D.scope?.view.notes !== false && <Comments />}
+        <History />
+        {ai && !p.private && <AiResearch />}
+        {ai && !p.private && <FindRelatives />}
+        <PlaceOptions />
+      </>}
       <datalist id="w-people">{people.filter((x) => !isUnknown(x)).map((x) => <option key={x.id} value={`${x.name} (${x.id})`} />)}</datalist>
-      <PlaceOptions />
     </div>
   );
 }
@@ -38,7 +40,7 @@ export function Work() {
 // ---------------------------------------------------------------- relationships
 function Related() {
   const S = useStrings(), T = S.person.work;
-  const { D, account, api } = useData();
+  const { D, account, api, live } = useData();
   const { id, p, setPath } = usePerson();
   // Keep the submitted query and raw result. A language change only reformats the visible relationship.
   const [query, setQuery] = useState<{ to: string | null }>({ to: null });
@@ -60,7 +62,7 @@ function Related() {
     <section className="card" id="w-rel"><h2>{T.related.title}</h2>
       <form className="filters" id="w-rel-f" onSubmit={(ev) => { ev.preventDefault(); setQuery({ to: pickId(val(ev.currentTarget, "to")) }); }}>
         <input name="to" list="w-people" placeholder={T.related.pick} style={{ flex: 1, minWidth: 200 }} /><button className="btn">{T.related.show}</button>
-        {D.me && account && account.personId !== id && <button type="button" className="btn" id="w-me" title={T.related.thisIsMeTitle} onClick={async () => {
+        {live && account && account.personId !== id && <button type="button" className="btn" id="w-me" title={T.related.thisIsMeTitle} onClick={async () => {
           if (!confirm(T.related.thisIsMeConfirm(p.name))) return;
           try { await api("PUT", "me/person", { person_id: id }); reloadPage(); } catch (e: any) { alert(e.message); }
         }}>{T.related.thisIsMe}</button>}
