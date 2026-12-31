@@ -149,6 +149,15 @@ test("the agents read a stored transcript instead of transcribing the image agai
   assert.equal(out.method, "stored_transcript");
   assert.match(out.text, /1939 Register/);
   assert.equal(modelCalls, 0);
+  const astra = { ...env, AI_ASSISTANT_EXTERNAL: "vision", AI_ASSISTANT_GATEWAY_ID: "example", AI_MODEL_VISION: "openai/gpt-6.3-astra",
+    AI: { run: async () => { modelCalls++; return { response: "Fresh reading" }; } } };
+  const target = { person: "I4", file: photo };
+  assert.equal((await readRecordFile(astra, b, target)).method, "stored_transcript");
+  assert.equal((await readRecordFile({ ...astra, AI_ASSISTANT_EXTERNAL: "off" }, b, { ...target, depth: "deep" })).method, "stored_transcript");
+  assert.equal((await readRecordFile(astra, b, { ...target, file: doc, depth: "deep" })).method, "stored_transcript");
+  assert.equal((await readRecordFile(astra, b, { ...target, depth: "deep" })).text, "Fresh reading");
+  assert.equal((await readRecordFile(astra, b, target)).text, out.text);
+  assert.equal(modelCalls, 1);
   // AI Search's person document includes it
   const { personDoc } = await import("../worker/ai-search.js");
   assert.match(personDoc((await fullBundle(env)).full, "I4"), /Transcript: 1939 Register/);

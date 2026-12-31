@@ -80,6 +80,7 @@ test("assistant inspects the selected report and stages an evidence-backed corre
   assert.equal(message.status, 202);
   const agent = asAgent("Assistant", { chatId });
   assert.match(agent.prompt, /genealog/i);
+  assert.doesNotMatch(agent.prompt, /depth="deep"/);
   assert.ok(!agent.tools.includes("web_fetch"));
   assert.ok((await agent.call("list_record_files", {})).files.some((item) => item.file === file));
   const evidence = await agent.call("read_record_file", {});
@@ -93,6 +94,35 @@ test("assistant inspects the selected report and stages an evidence-backed corre
   });
   assert.ok(staged.change);
   assert.deepEqual(await agent.call("get_person", { id: "I4" }), before);
+});
+
+test("the assistant can request a deep image reading and charge it to the conversation", async (t) => {
+  const requests = [];
+  const overrides = { AI_ASSISTANT_EXTERNAL: "vision", AI_ASSISTANT_GATEWAY_ID: "example", AI_MODEL_VISION: "openai/gpt-6.3-astra",
+    AI: { async run(model, payload) {
+      requests.push(payload);
+      return { response: "Entry [illegible]", usage: { prompt_tokens: 1000, completion_tokens: 100 } };
+    } } };
+  const original = Object.fromEntries(Object.keys(overrides).map((key) => [key, env[key]]));
+  t.after(() => Object.assign(env, original));
+  Object.assign(env, overrides);
+  const upload = await worker.fetch(new Request("https://tree.example.test/api/attachments?person=I4&type=attachment&tree=all", {
+    method: "POST", headers: { "X-Dev-Principal": EDITOR, "X-Document-Name": "register.png" },
+    body: readFileSync(new URL("tests/fixtures/gps.png", root)),
+  }), env);
+  assert.equal(upload.status, 201);
+  const { file } = await upload.json();
+  const chat = await call("POST", "/api/chat", { as: EDITOR, body: { tree: "all" } });
+  const chatId = chat.data.chat.id;
+  const agent = asAgent("Assistant", { chatId });
+  assert.match(agent.prompt, /depth="deep" only when the editor explicitly asks/);
+  const target = { person: "I4", file };
+  await assert.rejects(agent.call("read_record_file", { ...target, depth: "unknown" }), { name: "ValiError" });
+  const reading = await agent.call("read_record_file", { ...target, depth: "deep", focus: "Entry 3" });
+  assert.equal(reading.text, "Entry [illegible]");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].reasoning_effort, "xhigh");
+  assert.equal((await env.DB.prepare("SELECT cost_usd FROM chats WHERE id = ?").bind(chatId).first()).cost_usd, 0.012);
 });
 
 test("research retains a negative search for review and stops after successful submission", async () => {

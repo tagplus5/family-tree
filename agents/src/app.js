@@ -6,6 +6,7 @@ import { instrument, setProvider } from "@flue/runtime";
 import { createAgentRouter } from "@flue/runtime/routing";
 import { createCloudflareTracing } from "@flue/runtime/cloudflare";
 import { cloudflareBindingProvider } from "@flue/runtime/cloudflare/workers-ai";
+import { assistantProvider } from "./assistant-provider.js";
 import { settings } from "../../worker/agent/config.js";
 import { RESEARCHER_PATH } from "../../worker/agent/runs.js";
 import { CHAT_PATH } from "../../worker/agent/chat.js";
@@ -27,6 +28,8 @@ const S = settings(env);
 // Gateway logs are on, so requests and responses (family data included) are kept in the gateway's logs, which only
 // account members can read. AI_GATEWAY_LOGS=false turns them off.
 setProvider(cloudflareBindingProvider({ binding: env.AI, gateway: { id: S.gateway, collectLog: S.gatewayLogs } }));
+const chatProvider = assistantProvider(env);
+if (chatProvider) setProvider(chatProvider);
 // Workers Traces get agent/model/tool spans, but never prompt or tool content.
 instrument(createCloudflareTracing({ content: false }));
 

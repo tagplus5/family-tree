@@ -18,7 +18,7 @@ import { applyAndCommit, revertBatch, isConflict, newBatchId } from "../store.js
 import { settings, agentsEnabled, checkDaily, BudgetError } from "./config.js";
 import { agentsFetch } from "./routes.js";
 import { S } from "../../strings/index.ts";
-import { CHAT_PATH, ASSISTANT, chatOut, changeOut, loadChat, chatScope, checkChange, pageSnapshot, pageContext, composeMessage, stripContext } from "./chat.js";
+import { CHAT_PATH, ASSISTANT, chatPrefix, chatRouteMatches, chatOut, changeOut, loadChat, chatScope, checkChange, pageSnapshot, pageContext, composeMessage, stripContext } from "./chat.js";
 
 const MAX_TEXT = 4000;
 
@@ -59,7 +59,7 @@ export async function createChat(c, d, { grantOrFail }) {
   const g = grantOrFail(c, d.tree);
   editor(c, g);
   needAgents(c);
-  const id = `chat-${crypto.randomUUID()}`, t = now();
+  const id = chatPrefix(c.env) + crypto.randomUUID(), t = now();
   const scope = disclosureScope(await scopeFor(c.env, c.access, g));
   await c.env.DB.prepare("INSERT INTO chats (id, principal, tree_id, created_at, updated_at, scope_access) VALUES (?, ?, ?, ?, ?, ?)").bind(id, c.access.principal, g.tree_id, t, t, scope).run();
   return json({ chat: chatOut(await loadChat(c.env, id)) }, 201);
@@ -113,6 +113,7 @@ export async function getChat(c, id) {
 export async function sendMessage(c, id, d, { scoped }) {
   const chat = await ownChat(c, id);
   needAgents(c);
+  if (!chatRouteMatches(c.env, id)) fail(409, S.api.chat.routeChanged);
   const text = String(d.text || "").trim();
   if (!text) fail(400, S.api.chat.saySomething);
   if (text.length > MAX_TEXT) fail(400, S.api.chat.tooLong(MAX_TEXT));
@@ -138,7 +139,7 @@ export async function abortChat(c, id) {
 
 /** Tell the conversation what happened to a change, so the assistant's next reply knows. Best effort. */
 async function tell(c, chatId, body) {
-  if (!agentsEnabled(c.env)) return;
+  if (!agentsEnabled(c.env) || !chatRouteMatches(c.env, chatId)) return;
   await agentsFetch(c.env, `${CHAT_PATH}/${chatId}`, { kind: "signal", type: "change-outcome", tagName: "change_outcome", body }).catch((e) => console.error("chat signal failed", e.message));
 }
 

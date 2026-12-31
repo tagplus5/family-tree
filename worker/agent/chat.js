@@ -5,6 +5,7 @@
 // chat's owner sees it, dry-runs them, and files a pending change. The person confirms it in the chat panel; only
 // then does the site Worker apply it, through the same code path as a hand edit (history, provenance, undo), logged as
 // made by the assistant on the editor's behalf.
+import { createHash } from "node:crypto";
 import { J, now, parse } from "../db.js";
 import { scopedFor, canReadDisclosure } from "../bundle.js";
 import { can } from "../auth.js";
@@ -14,6 +15,7 @@ import { editScopeError } from "../edit-access.js";
 import { loadEditable } from "../store.js";
 import { personRecordFiles } from "./chat-files.js";
 import { recordUsage } from "./config.js";
+import { assistantRoute } from "./models.js";
 
 export const CHAT_PATH = "/agents/assistant"; // where agents/src/app.js mounts the Assistant
 export const ASSISTANT = "agent:assistant";    // the actor the change log records for applied drafts (on the editor's behalf)
@@ -59,6 +61,21 @@ Edit ops (fids come from get_person; e… are events, n… are names; for new pe
 - media.update {person, file, set: {caption?, type?, date?, place?, note?, source?}}; media.set_primary {person, file}; media.detach {person, file}`;
 
 // ---------------------------------------------------------------- chats
+
+// Each chat ID is also a durable Flue conversation. Keep the original IDs for Workers AI.
+// Switching external destinations requires a fresh conversation, including after a deploy.
+export function chatPrefix(env) {
+  const { chat, vision, gateway } = assistantRoute(env);
+  if (!gateway) return "chat-";
+  const route = [gateway.id, chat, vision];
+  return `chat-ext-${createHash("sha256").update(JSON.stringify(route)).digest("hex").slice(0, 20)}-`;
+}
+
+export function chatRouteMatches(env, id) {
+  const prefix = chatPrefix(env);
+  return prefix === "chat-" ? !id.startsWith("chat-ext-") : id.startsWith(prefix);
+}
+
 export const chatOut = (r) => r && ({ id: r.id, tree: r.tree_id, title: r.title, created_at: r.created_at, updated_at: r.updated_at, tokens: { input: r.input_tokens, output: r.output_tokens } });
 
 export async function loadChat(env, id) {

@@ -88,6 +88,25 @@ test("a message carries a short pointer to the page, only when the page changes;
   assert.match(lastPost().body.body, /<page_context>/, "a new page sends a new pointer");
 });
 
+test("moving chat or vision to a different gateway route never replays an old conversation", async () => {
+  const old = await newChat();
+  const config = { ...env, AI_ASSISTANT_EXTERNAL: "both", AI_ASSISTANT_GATEWAY_ID: "example",
+    AI_MODEL_CHAT: "openai/gpt-6.3-astra", AI_MODEL_VISION: "openai/gpt-6.3-astra" };
+  const worker = (await import("../worker/index.js")).default;
+  const external = client(worker, config);
+  const send = (api, id) => api("POST", `/api/chat/${id}/messages`, { as: EDITOR, body: { text: "Hello" } });
+  assert.equal((await external("GET", `/api/chat/${old}`, { as: EDITOR })).status, 200);
+  const count = calls.length;
+  assert.equal((await send(external, old)).status, 409);
+  assert.equal(calls.length, count);
+  const id = (await external("POST", "/api/chat", { as: EDITOR, body: { tree: "all" } })).data.chat.id;
+  assert.equal((await send(external, id)).status, 202);
+  assert.equal((await send(call, id)).status, 409);
+  for (const change of [{ AI_ASSISTANT_GATEWAY_ID: "other" }, { AI_MODEL_CHAT: "openai/other" }, { AI_ASSISTANT_EXTERNAL: "chat" }]) {
+    assert.equal((await send(client(worker, { ...config, ...change }), id)).status, 409);
+  }
+});
+
 test("the assistant has its own daily allowance, separate from agent runs", async () => {
   const Cfg = await import("../worker/agent/config.js");
   const s = Cfg.settings({ AI_DAILY_BUDGET_USD: "2", AI_CHAT_DAILY_BUDGET_USD: "0.5" });
@@ -290,11 +309,82 @@ test("private record readers use actual image and PDF bytes and report the extra
   assert.equal(picture.text, "A visible inscription in the image.");
   assert.equal(llm.length, 1);
   assert.equal(metered[0].input, 42);
+  const requests = [];
+  const vision = { ...fake, AI_MODEL_VISION: "openai/gpt-6.3-astra", AI_ASSISTANT_GATEWAY_ID: "example",
+    AI_ASSISTANT_EXTERNAL: "vision", AI: { async run(...args) {
+      requests.push(args);
+      return { choices: [{ message: { content: "Fictional scan" } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } };
+    } } };
+  const scan = () => readRecordFile(vision, scoped, { person: "I4", file: "scan.png" }, { meter: (u) => metered.push(u) });
+  assert.equal((await scan()).text, "Fictional scan");
+  const [model, body, options] = requests[0];
+  assert.equal(model, "openai/gpt-6.3-astra");
+  assert.equal(body.store, false);
+  assert.equal(body.reasoning_effort, "medium");
+  assert.equal(body.max_completion_tokens, 8192);
+  assert.equal(body.messages[1].content[1].image_url.url, `data:image/png;base64,${png}`);
+  assert.equal(body.messages[1].content[1].image_url.detail, undefined);
+  assert.ok(!("chat_template_kwargs" in body) && !("temperature" in body));
+  assert.deepEqual(options, { gateway: { id: "example", skipCache: true, collectLog: false } });
+  assert.equal(metered[1].cost, 0.012);
+  vision.AI.run = async (...args) => { requests.push(args); throw new Error("quota"); };
+  assert.ok((await scan()).error);
+  assert.equal(requests.length, 2, "no provider fallback on failure");
+  vision.AI_CHAT_DAILY_BUDGET_USD = "0";
+  assert.ok((await scan()).error);
+  assert.equal(requests.length, 2, "budget stops the call before sending bytes");
   const pdf = await readRecordFile(fake, scoped, { person: "I4", file: "scan.pdf" });
   assert.equal(pdf.method, "extracted_text");
   assert.equal(pdf.text, "Example register text");
   assert.match((await readRecordFile(fake, scoped, { person: "I4", file: "scan-empty.pdf" })).error, /No text could be extracted/);
   assert.match((await readRecordFile(fake, scoped, { person: "I4", file: "example.zip" })).error, /format cannot be read/);
+});
+
+test("deep readings use the original image, independent effort and the shared vision limit", async () => {
+  const { readRecordFile } = await import("../worker/agent/chat-files.js");
+  const { bundle } = await Chat.chatScope(env, await chatRow(await newChat()));
+  const target = { person: "I4", file: "register.png" };
+  const scoped = { ...bundle, research: { ...bundle.research, media: { I4: [target] } } };
+  await env.MEDIA.put(target.file, Uint8Array.of(0x89, 80, 78, 71, 13, 10, 26, 10));
+  const calls = [], usage = [];
+  const config = { ...env, AI_MODEL_VISION: "openai/gpt-6.3-astra", AI_ASSISTANT_GATEWAY_ID: "example",
+    AI_ASSISTANT_EXTERNAL: "vision", AI_EFFORT_CHAT: "low", AI: { async run(model, payload, options) {
+      calls.push({ model, payload, options });
+      return { choices: [{ finish_reason: "length", message: { content: "Entry [illegible]" } }] };
+    } } };
+  const read = (depth, overrides = {}) => readRecordFile({ ...config, ...overrides }, scoped,
+    { ...target, depth, focus: "Row 3" }, { meter: (u) => usage.push(u) });
+  const result = await read("deep");
+  assert.equal(result.truncated, true);
+  assert.equal(result.text, "Entry [illegible]");
+  assert.equal(calls.length, 1);
+  const { payload, options } = calls[0];
+  assert.equal(payload.reasoning_effort, "xhigh");
+  assert.equal(payload.max_completion_tokens, 8192);
+  assert.equal(payload.messages[1].content[1].image_url.detail, "original");
+  assert.match(payload.messages[1].content[0].text, /Row 3/);
+  assert.deepEqual(options.gateway, { id: "example", collectLog: false, skipCache: true });
+  assert.equal(usage[0].output, 8192, "missing usage is estimated from the active limit");
+  const overrides = { AI_EFFORT_VISION: "low", AI_EFFORT_VISION_DEEP: "high", AI_VISION_MAX_TOKENS: "4096" };
+  await read("standard", overrides);
+  await read("deep", overrides);
+  await read("deep", { AI_EFFORT_VISION_DEEP: "unknown", AI_VISION_MAX_TOKENS: "-1" });
+  await read(undefined, { AI_EFFORT_VISION: "off", AI_VISION_MAX_TOKENS: "9999999" });
+  await read("deep", { ...overrides, AI_ASSISTANT_EXTERNAL: "off" });
+  assert.deepEqual(calls.slice(1).map(({ payload: p }) => [p.reasoning_effort, p.max_completion_tokens]), [
+    ["low", 4096], ["high", 4096], ["xhigh", 8192], ["medium", 8192], [undefined, 1600],
+  ]);
+  assert.equal(calls.at(-1).options, undefined);
+  assert.equal(calls.at(-1).payload.messages[1].content[1].image_url.detail, undefined);
+  assert.equal(calls.at(-1).payload.chat_template_kwargs.enable_thinking, false);
+  assert.ok((await read("deep", { AI_CHAT_DAILY_BUDGET_USD: "0" })).error);
+  assert.equal(calls.length, 6);
+  const limited = await read("deep", { AI: { run: async () => ({ choices: [{ finish_reason: "length", message: { content: "" } }] }) } });
+  assert.equal(limited.truncated, true);
+  assert.ok(limited.error);
+  const long = await read("standard", { AI: { run: async () => ({ response: "a".repeat(10_001) }) } });
+  assert.equal(long.text.length, 10_000);
+  assert.equal(long.truncated, true);
 });
 
 test("the assistant cannot read unlinked, hidden, external, or oversized evidence", async () => {

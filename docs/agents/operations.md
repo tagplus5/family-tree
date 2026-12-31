@@ -212,8 +212,8 @@ Editors can hand a to-do or a person to a research agent that runs in Cloudflare
 - Profiles are written for everyone with enough recorded, living relatives included. In someone else's profile, a living relative appears by name only, without dates.
 - Views that reduce living people to names (or hide their names) also drop the findings, to-dos, log entries, statuses, photos, profiles and stories about them, and stories that link them (`worker/scope.js`).
 - The agents have no URL of their own. Every request from outside goes to the site, which checks Access, the caller's role and the budgets, and only then calls the agents in-process (`env.AGENTS`, set up in `worker/main.js`).
-- **AI Gateway logs every request, prompts and responses included.** That means the facts sent to the model are stored in the gateway's logs, which only members of your Cloudflare account can read. Logs are kept per the gateway's retention setting; set `AI_GATEWAY_LOGS=false` to stop logging. Token use is also recorded in D1 (`agent_runs`, `ai_usage`), and Workers Traces get spans without content.
-- This does send family data (the people being researched, and their deceased relatives' facts) to Anthropic through Cloudflare. Leave the feature off if that isn't acceptable for your family.
+- **Shared gateway logs can include prompts and responses.** Set `AI_GATEWAY_LOGS=false` to turn them off. External assistant requests always disable gateway logging and skip the gateway cache. D1 records token use and Workers Traces get spans without content.
+- External providers receive the family data included in their requests. Review the provider's data policy before enabling one.
 
 **Budgets** (dashboard variables on the Worker):
 
@@ -273,10 +273,45 @@ Editors get an **Ask** button on every page. It opens a chat with an agent (`age
 - **Who made the change.** An applied draft is logged as made by `agent:assistant` **on behalf of** the editor who pressed Apply (`changes.actor` / `actor_kind = 'agent'` / `on_behalf_of`, plus `via` = the chat and draft). History shows "🤖 assistant on behalf of …"; PROV-O (`/api/prov`) has the agent with a `prov:qualifiedDelegation` from the editor for that activity. Undo is logged as the editor's own act.
 - **Where chats live.** Each conversation is a Flue `FlueAssistantAgent` Durable Object (id = chat id). The chat list (`chats`: owner, tree, title, tokens) and the drafted changes (`chat_changes`) are in D1, so applying a draft marks it applied in the same transaction as the edit. Only the editor who started a chat can read or use it.
 - **Who:** editors and the owner, only for trees they edit. Losing editor access stops it. If an editor's view narrows, earlier chats and agent runs that could read more are hidden. The visibility migration also limits older chats and runs without a recorded view to full-tree viewers.
-- **What it sees:** what you see, living relatives included. For evidence questions, it can open a catalogued source and read its linked files or files on a person page. It reads UTF-8 reports, text and CSV directly, extracts text from PDFs and supported Office/OpenDocument files, and uses Workers AI vision for JPEG, PNG, WebP and GIF images. Each file read is checked against the editor's current tree and view.
+- **What it sees:** what you see, living relatives included. For evidence questions, it can open a catalogued source and read its linked files or files on a person page. It reads UTF-8 reports, text and CSV directly, extracts text from PDFs and supported Office/OpenDocument files, and uses the vision model for JPEG, PNG, WebP and GIF images. Each file read is checked against the editor's current tree and view.
 - **File limits:** the assistant reads private bucket objects up to 8 MiB each. It reports files that are missing, unreadable or unsupported, including ZIP archives, and never fetches external media URLs. For PDFs without extractable text, attach the relevant page as an image or provide a transcript. Image transcriptions can be uncertain, especially for handwriting.
-- **Model and cost:** the assistant uses a Workers AI model (`AI_MODEL_CHAT` accepts `@cf/…` IDs) and its own effort and allowance (`AI_EFFORT_CHAT`, `AI_CHAT_DAILY_BUDGET_USD`). Vision uses the Workers AI binding directly and counts toward the same allowance. Raw file bytes are not saved in chats or sent through AI Gateway. Read excerpts and visual transcriptions become part of the private conversation and may appear in AI Gateway logs when those logs are enabled.
+- **Model and cost:** `AI_EFFORT_CHAT` controls chat reasoning. Chat and vision share `AI_CHAT_DAILY_BUDGET_USD` (zero disables both). Costs are estimates from Flue or [the model table](../../worker/agent/models.js). Check pricing before choosing a model outside the table and set provider spending limits.
 - **Setup:** none beyond the agents. Migration `0006_chat.sql` adds `chats`, `chat_changes` and the attribution columns on `changes`; the agents' Durable Object class is `FlueAssistantAgent`. Routes: `worker/agent/chat-routes.js`.
+
+### Assistant model settings
+
+Set runtime variables on the Worker in Cloudflare. With no changes, chat uses DeepSeek V4.1 Flash and images use Gemma 4 on Workers AI. You can choose other compatible `@cf/…` models with `AI_MODEL_CHAT` and `AI_MODEL_VISION`. Chat needs tool calling. Vision needs image input through Chat Completions.
+
+External inference requires an explicit model for each task, `AI_ASSISTANT_GATEWAY_ID` and permission through `AI_ASSISTANT_EXTERNAL`. These settings leave other agents and search on their existing gateway.
+
+| Permission | What an external provider can receive |
+|---|---|
+| `off` (default) | Neither task uses an external model. |
+| `chat` | Messages, page context and tool results, including private excerpts and image transcripts. Raw images stay on Workers AI. |
+| `vision` | Image bytes and the focus instruction when the assistant inspects a photo or scan. Chat stays on Workers AI. |
+| `both` | Both kinds of requests, each using its own selected model. |
+
+For example, create an authenticated [AI Gateway with a stored provider key](https://developers.cloudflare.com/ai-gateway/configuration/bring-your-own-keys/), use the `default` key alias and enable BYOK Only to avoid credit fallback. Keep the key in Cloudflare. For [GPT-6.3 Astra](https://developers.cloudflare.com/ai/models/openai/gpt-6.3-astra/), allow Responses for Flue chat and Chat Completions for vision. Replace the example gateway ID below.
+
+```dotenv
+AI_ASSISTANT_EXTERNAL=both
+AI_ASSISTANT_GATEWAY_ID=example-gateway
+AI_MODEL_CHAT=openai/gpt-6.3-astra
+AI_MODEL_VISION=openai/gpt-6.3-astra
+AI_EFFORT_CHAT=high
+AI_EFFORT_VISION=medium
+AI_EFFORT_VISION_DEEP=xhigh
+AI_VISION_MAX_TOKENS=8192
+AI_GATEWAY_LOGS=false
+```
+
+Chat accepts compatible `openai/…` and `anthropic/…` IDs. External vision accepts `openai/…`. Without permission, a gateway ID and a supported model prefix, the task stays on Workers AI. An inference error never retries with a different provider. Transcripts become chat context, so disable shared gateway logs too.
+
+**Reading handwriting with Astra.** Chat uses its own effort setting (default `high`). For ordinary photos the assistant uses a saved transcript when available. A request to inspect a specific area can trigger a fresh reading at the standard image effort (`medium`). For a difficult scan, ask the assistant directly, for example “Carefully re-read entry 12 in this parish register from the original image. Compare the letter shapes and mark uncertain words.” The assistant can then select `depth="deep"` in `read_record_file`. This requests original image detail and `xhigh` effort in a single call, even if a transcript exists. It leaves the saved text untouched.
+
+The three vision settings above apply only to Astra. Each effort accepts `low`, `medium`, `high` or `xhigh`. Both reading modes share a per-call limit of 8,192 completion tokens including reasoning (valid range 1–128,000). Missing or invalid settings use the defaults shown above. A deep reading can take longer and cost more. The assistant checks `AI_CHAT_DAILY_BUDGET_USD` before each reading and records the cost afterward. If the result is incomplete, ask for a smaller section.
+
+To turn off both external routes, set `AI_ASSISTANT_EXTERNAL=off`. Remove any Workers AI model overrides to restore the original defaults. Start a new chat after switching an external route or changing its gateway or models. Prior conversations remain readable under the same access checks and cannot be sent to a different route.
 
 ## MCP server (members' own AI clients)
 

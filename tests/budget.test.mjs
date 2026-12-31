@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { settings, usageOf, compactAt, costOf, agentModel, AGENTS, MODELS } from "../worker/agent/config.js";
 import { passages, outline, pageView } from "../worker/agent/pages.js";
+import { assistantRoute } from "../worker/agent/models.js";
 
 const FLASH = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 
@@ -27,11 +28,35 @@ test("every agent has a model that isn't retiring, configurable on its own", () 
   assert.throws(() => agentModel({}, "nope"));
 });
 
+test("the assistant needs explicit permission, model and gateway per external task", () => {
+  const astra = "openai/gpt-6.3-astra", gemma = "@cf/google/gemma-4-26b-a4b-it";
+  const env = { AI_MODEL_CHAT: astra, AI_MODEL_VISION: astra, AI_ASSISTANT_GATEWAY_ID: "example" };
+  for (const [mode, chat, vision] of [
+    [undefined, FLASH, gemma], ["off", FLASH, gemma], ["typo", FLASH, gemma],
+    ["chat", astra, gemma], ["vision", FLASH, astra], ["both", astra, astra],
+  ]) {
+    const config = { ...env, AI_ASSISTANT_EXTERNAL: mode };
+    const route = assistantRoute(config);
+    assert.deepEqual([route.chat, route.vision], [chat, vision]);
+    assert.equal(settings(config).agents.chat.model, chat);
+    assert.equal(settings(config).agents.research.model, FLASH);
+    assert.equal(settings(config).gateway, "default");
+  }
+  const both = { ...env, AI_ASSISTANT_EXTERNAL: "both" };
+  const local = assistantRoute({});
+  assert.deepEqual(assistantRoute({ ...both, AI_ASSISTANT_GATEWAY_ID: " " }), local);
+  assert.deepEqual(assistantRoute({ ...both, AI_MODEL_CHAT: "", AI_MODEL_VISION: "", AI_MODEL: astra }), local);
+  assert.deepEqual(assistantRoute({ ...both, AI_MODEL_CHAT: "dynamic/route", AI_MODEL_VISION: "https://example.test" }), local);
+  assert.equal(assistantRoute({ AI_MODEL_VISION: "@cf/example/vision" }).vision, "@cf/example/vision");
+});
+
 test("spend is priced per model in dollars", () => {
   const s = settings({});
   assert.equal(s.dailyUsd, 5);
   assert.equal(s.chatDailyUsd, 1);
   assert.equal(s.runUsd, 1);
+  assert.equal(costOf({ input: 1000, output: 100 }, "openai/gpt-6.3-astra"), 0.012);
+  assert.equal(costOf({ input: 272000, cacheRead: 1000 }, "openai/gpt-6.3-astra"), 4.3528);
   assert.equal(settings({ AI_DAILY_BUDGET_USD: "12.5" }).dailyUsd, 12.5);
   const u = { input: 1_000_000, cacheRead: 1_000_000, output: 100_000 };
   assert.ok(Math.abs(costOf(u, FLASH) - (0.30 + 0.006 + 0.12)) < 1e-9);
