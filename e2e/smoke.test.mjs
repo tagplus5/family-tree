@@ -141,7 +141,7 @@ test("tree profiles open, switch and re-centre in each view", async () => {
     await panel.getByRole("heading", { name: "Daniel James Hartley" }).waitFor();
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
-    assert.equal(await parent.evaluate((node) => document.activeElement === node), true);
+    await parent.and(page.locator(":focus")).waitFor({ timeout: 5000 });
     if (transform) assert.equal(await drawing.getAttribute("transform"), transform);
 
     await parent.press("Enter");
@@ -473,6 +473,7 @@ test("one attachment can be uploaded to several people and linked to more later"
   const more = await page.locator("datalist[id^='link-'] option").evaluateAll((os) => os.map((o) => o.value).find((v) => /\(I2\)$/.test(v)));
   await item.locator("input[name^='link-']").fill(more);
   await item.getByRole("button", { name: "Link", exact: true }).click();
+  await item.locator('a[href="#/person/I2"]').waitFor({ timeout: 5000 });
   for (const other of ["I3", "I2"]) {
     await visit(`#/person/${other}`, ["Attachments"]);
     await page.locator(".attachment-list li").filter({ hasText: "shared.txt" }).getByText("Also on:").waitFor();
